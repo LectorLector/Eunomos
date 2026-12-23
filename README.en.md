@@ -6,6 +6,8 @@ Eunomos is a MIDI composing program for Windows. Describe the song you want; it 
 
 ![The main window: arrangement and mixer on the left, conversation on the right](docs/images/main.en.png)
 
+**[Open the tutorial](https://lectorlector.github.io/Eunomos/en/)**: recordings of the real program, from installing it to finishing a song, with the result to listen to.
+
 The name comes from Eunomos, a kithara player in Greek legend. A string broke during a contest, and a cicada landed on his instrument and sang the missing note.
 
 ## Features
@@ -42,7 +44,7 @@ Both models run on your computer. Speed depends on the graphics card and memory.
 
 ## Download and install
 
-1. Download `Eunomos_Setup_1.3.0.exe` from [Releases](https://github.com/LectorLector/Eunomos/releases/latest) (169 MB).
+1. Download `Eunomos_Setup_1.3.1.exe` from [Releases](https://github.com/LectorLector/Eunomos/releases/latest) (169 MB).
 2. Run it. The installer is not digitally signed, so Windows may show "Windows protected your PC". Press "More info", then "Run anyway".
 3. The first time Eunomos opens, press "Start download" in the conversation area to get the two models (about 5.9 GB to download, about 3.6 GB once installed). An interrupted download can be resumed.
 

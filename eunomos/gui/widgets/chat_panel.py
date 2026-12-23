@@ -30,7 +30,7 @@ from eunomos.gui.widgets.options_card import OptionsCard
 from eunomos.gui.widgets.segments import SegmentsWidget
 from eunomos.gui.widgets.setup_card import SetupCard
 from eunomos.gui.widgets.terminal_panel import TerminalPanel
-from eunomos.speak import keep
+from eunomos.speak import keep, tr
 
 WIDTH = 372
 BUBBLE = 270  # 使用者訊息最寬幾像素
@@ -314,10 +314,11 @@ class ChatPanel(QFrame):
         self._add(w, Qt.AlignmentFlag.AlignRight)
         w.ensurePolished()  # 放進視窗之後才有正確的字型
         w.setFixedWidth(min(BUBBLE, max(w.fontMetrics().horizontalAdvance(s) for s in text.splitlines()) + 36))
+        w.setMinimumHeight(w.heightForWidth(w.width()))  # 靠右擺的字，版面只留一行的高度，長的話會被切掉
 
     def say(self, text: str, tone: str = "") -> None:
         if text:
-            w = self._label(text, "ChatSay")
+            w = self._label(keep(tr(text).replace("`", "")), "ChatSay")  # 指令回報裡的 ` 是給指令區看的
             w.setProperty("tone", tone)
             self._add(w)
 

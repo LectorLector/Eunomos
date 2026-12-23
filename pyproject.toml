@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eunomos"
-version = "1.3.0"
+version = "1.3.1"
 description = "Eunomos：說一句話、哼一段或自己動手，都能寫出 MIDI 音樂的離線工作站"
 readme = "README.md"
 requires-python = ">=3.11"

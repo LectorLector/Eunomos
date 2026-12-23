@@ -60,7 +60,7 @@ Copy-Item "$Runtime\sounds\*License*" $lic
 $env:GIT_INDEX_FILE = Join-Path ([IO.Path]::GetTempPath()) "eunomos_source_index"
 try {
     if (Test-Path $env:GIT_INDEX_FILE) { Remove-Item $env:GIT_INDEX_FILE }
-    git -C $Root -c core.safecrlf=false add -A
+    git -C $Root -c core.safecrlf=false add -A -- . ":(exclude)docs/media"  # tutorial videos stay out of the installer
     if ($LASTEXITCODE -ne 0) { throw "git add failed" }
     $tree = git -C $Root write-tree
     git -C $Root archive --format=zip -o "$lic\Eunomos-source.zip" $tree

@@ -6,6 +6,8 @@ Eunomos 是一套在 Windows 上執行的 MIDI 作曲軟體。描述想要的歌
 
 ![Eunomos 主畫面：左邊是編曲和混音台，右邊是對話區](docs/images/main.png)
 
+**[看教學網頁](https://lectorlector.github.io/Eunomos/)**：用實際操作的影片，從安裝帶到寫完一首歌，也能直接試聽成果。
+
 名字來自希臘傳說裡的琴手 Eunomos。他在比賽時斷了一根弦，一隻蟬飛來停在琴上，替他唱出缺的那個音。
 
 ## 主要功能
@@ -42,7 +44,7 @@ Eunomos 是一套在 Windows 上執行的 MIDI 作曲軟體。描述想要的歌
 
 ## 下載與安裝
 
-1. 到 [Releases](https://github.com/LectorLector/Eunomos/releases/latest) 下載 `Eunomos_Setup_1.3.0.exe`（169 MB）。
+1. 到 [Releases](https://github.com/LectorLector/Eunomos/releases/latest) 下載 `Eunomos_Setup_1.3.1.exe`（169 MB）。
 2. 執行安裝檔。安裝檔沒有數位簽章，Windows 可能顯示「Windows 已保護您的電腦」；按「其他資訊」，再按「仍要執行」。
 3. 第一次打開 Eunomos 時，按對話區的「開始下載」取得兩個模型（下載約 5.9 GB，完成後佔約 3.6 GB）。中斷的話可以接著下載。
 
