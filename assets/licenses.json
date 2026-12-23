@@ -1,0 +1,105 @@
+{
+  "schema_version": "1",
+  "policy": "內附的聲音都可以用在商用音樂。自己加的插件與素材，請在這裡或 settings/licenses.json 登記授權，沒有登記的一樣可以用，輸出母帶時會提醒你自己確認。登記為不能商用的，輸出母帶時會擋下。",
+  "entries": [
+    {
+      "id": "musescore_general",
+      "name": "MuseScore_General SoundFont",
+      "version": "0.2",
+      "category": "sample_library",
+      "license": "MIT",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": "https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/"
+    },
+    {
+      "id": "Surge XT",
+      "name": "Surge XT",
+      "version": "1.3.4",
+      "category": "instrument",
+      "license": "GPL-3.0",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": "https://github.com/surge-synthesizer/surge"
+    },
+    {
+      "id": "Surge XT Effects",
+      "name": "Surge XT Effects",
+      "version": "1.3.4",
+      "category": "effect",
+      "license": "GPL-3.0",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": "https://github.com/surge-synthesizer/surge"
+    },
+    {
+      "id": "Airwindows Consolidated",
+      "name": "Airwindows Consolidated",
+      "version": "2026-12-20",
+      "category": "effect",
+      "license": "GPL-3.0",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": "https://github.com/baconpaul/airwin2rack"
+    },
+    {
+      "id": "DragonflyEarlyReflections",
+      "name": "DragonflyEarlyReflections",
+      "version": "3.2.10",
+      "category": "effect",
+      "license": "GPL-3.0",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": "https://github.com/michaelwillis/dragonfly-reverb"
+    },
+    {
+      "id": "DragonflyHallReverb",
+      "name": "DragonflyHallReverb",
+      "version": "3.2.10",
+      "category": "effect",
+      "license": "GPL-3.0",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": "https://github.com/michaelwillis/dragonfly-reverb"
+    },
+    {
+      "id": "DragonflyPlateReverb",
+      "name": "DragonflyPlateReverb",
+      "version": "3.2.10",
+      "category": "effect",
+      "license": "GPL-3.0",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": "https://github.com/michaelwillis/dragonfly-reverb"
+    },
+    {
+      "id": "DragonflyRoomReverb",
+      "name": "DragonflyRoomReverb",
+      "version": "3.2.10",
+      "category": "effect",
+      "license": "GPL-3.0",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": "https://github.com/michaelwillis/dragonfly-reverb"
+    },
+    {
+      "id": "user_recorded_audio",
+      "name": "使用者自己的錄音",
+      "version": "",
+      "category": "user_audio",
+      "license": "使用者自有",
+      "commercial_allowed": true,
+      "attribution_required": false,
+      "status": "已確認",
+      "source": ""
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+ "schema_version": "0.1.0",
+ "project": {
+  "name": "new",
+  "log_name": "log.json",
+  "sample_rate": 48000,
+  "tail_s": 6.0,
+  "humanize": "none"
+ },
+ "midi": {
+  "filename": "arrangement.mid",
+  "time_signature": "4/4",
+  "preserve_tempo_map": true
+ },
+ "tracks": [],
+ "mix": {
+  "group_gains_db": {},
+  "per_track_lu_norm": false
+ },
+ "reverb": {
+  "rt60_s": 1.9,
+  "predelay_ms": 22.0,
+  "lowcut_hz": 200.0,
+  "highcut_hz": 7000.0,
+  "energy_match_send": true
+ },
+ "automation": [],
+ "master": {
+  "mode": "linear_gain",
+  "tp_target_dbtp": -1.6,
+  "tp_ceiling_dbtp": -1.5,
+  "lock_lufs": false,
+  "tail_trim_threshold_db": -80.0,
+  "tail_pad_s": 0.5,
+  "tail_fade_out_s": 1.0,
+  "exports": {
+   "wav_subtype": "PCM_24",
+   "mp3_bitrate": "320k",
+   "mp3_sample_rate": 48000
+  }
+ }
+}

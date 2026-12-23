@@ -1,0 +1,35 @@
+{
+ "title": "搖滾（鼓、貝斯、雙吉他、鍵盤）",
+ "tracks": [
+  {
+   "id": "Drums",
+   "group": "other",
+   "pan": 0.0,
+   "sound": "kit"
+  },
+  {
+   "id": "Bass",
+   "group": "other",
+   "pan": 0.0,
+   "sound": "electric_bass"
+  },
+  {
+   "id": "Guitar_L",
+   "group": "other",
+   "pan": -0.6,
+   "sound": "drive_guitar"
+  },
+  {
+   "id": "Guitar_R",
+   "group": "other",
+   "pan": 0.6,
+   "sound": "drive_guitar"
+  },
+  {
+   "id": "Keys",
+   "group": "piano",
+   "pan": 0.0,
+   "sound": "electric_piano"
+  }
+ ]
+}

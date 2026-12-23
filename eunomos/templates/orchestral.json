@@ -1,0 +1,95 @@
+{
+ "title": "管弦樂（弦、木管、銅管、打擊）",
+ "tracks": [
+  {
+   "id": "Violin1",
+   "group": "orchestra",
+   "pan": -0.4,
+   "sound": "strings"
+  },
+  {
+   "id": "Violin2",
+   "group": "orchestra",
+   "pan": -0.2,
+   "sound": "violin"
+  },
+  {
+   "id": "Viola",
+   "group": "orchestra",
+   "pan": 0.2,
+   "sound": "viola"
+  },
+  {
+   "id": "Cello",
+   "group": "orchestra",
+   "pan": 0.35,
+   "sound": "cello"
+  },
+  {
+   "id": "DoubleBass",
+   "group": "orchestra",
+   "pan": 0.45,
+   "sound": "double_bass"
+  },
+  {
+   "id": "Flute",
+   "group": "orchestra",
+   "pan": -0.1,
+   "sound": "flute"
+  },
+  {
+   "id": "Oboe",
+   "group": "orchestra",
+   "pan": 0.1,
+   "sound": "oboe"
+  },
+  {
+   "id": "Clarinet",
+   "group": "orchestra",
+   "pan": -0.05,
+   "sound": "clarinet"
+  },
+  {
+   "id": "Bassoon",
+   "group": "orchestra",
+   "pan": 0.05,
+   "sound": "bassoon"
+  },
+  {
+   "id": "Horn",
+   "group": "orchestra",
+   "pan": -0.25,
+   "sound": "horn"
+  },
+  {
+   "id": "Trumpet",
+   "group": "orchestra",
+   "pan": 0.15,
+   "sound": "trumpet"
+  },
+  {
+   "id": "Trombone",
+   "group": "orchestra",
+   "pan": 0.25,
+   "sound": "trombone"
+  },
+  {
+   "id": "Tuba",
+   "group": "orchestra",
+   "pan": 0.3,
+   "sound": "tuba"
+  },
+  {
+   "id": "Timpani",
+   "group": "orchestra",
+   "pan": 0.0,
+   "sound": "timpani"
+  },
+  {
+   "id": "Percussion",
+   "group": "orchestra",
+   "pan": 0.0,
+   "sound": "drums"
+  }
+ ]
+}

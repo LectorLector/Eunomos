@@ -1,0 +1,372 @@
+{
+ "schema_version": "0.1.0",
+ "project": {
+  "name": "示範曲",
+  "log_name": "render_log_demo.json",
+  "sample_rate": 48000,
+  "tail_s": 7.0,
+  "humanize": "none"
+ },
+ "midi": {
+  "filename": "arrangement.mid",
+  "time_signature": "4/4",
+  "preserve_tempo_map": true
+ },
+ "tracks": [
+  {
+   "id": "Piano",
+   "source_tracks": [
+    "Piano_RH_Main",
+    "Piano_LH_Main"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "piano",
+   "use_cc1": false,
+   "mix": {
+    "extra_db": 0.0,
+    "wet": 0.23,
+    "pan": 0.0,
+    "pan_after_center": 0.0,
+    "eq": [],
+    "side_db": null
+   },
+   "sound": "piano"
+  },
+  {
+   "id": "Chime_Celesta",
+   "source_tracks": [
+    "Chime_Celesta"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": false,
+   "mix": {
+    "extra_db": 3.5,
+    "wet": 0.18,
+    "pan": 0.12,
+    "pan_after_center": 0.0,
+    "eq": [],
+    "side_db": null
+   },
+   "sound": "celesta"
+  },
+  {
+   "id": "Strings_Pizz",
+   "source_tracks": [
+    "Strings_Pizz"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": false,
+   "mix": {
+    "extra_db": 0.0,
+    "wet": 0.2,
+    "pan": 0.12,
+    "pan_after_center": 0.0,
+    "eq": [],
+    "side_db": null
+   },
+   "sound": "strings"
+  },
+  {
+   "id": "Strings_Spiccato",
+   "source_tracks": [
+    "Strings_Spiccato"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": false,
+   "mix": {
+    "extra_db": 1.0,
+    "wet": 0.2,
+    "pan": 0.12,
+    "pan_after_center": 0.0,
+    "eq": [],
+    "side_db": null
+   },
+   "sound": "strings"
+  },
+  {
+   "id": "Strings_Tremolo",
+   "source_tracks": [
+    "Strings_Tremolo"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": true,
+   "mix": {
+    "extra_db": 1.5,
+    "wet": 0.26,
+    "pan": 0.0,
+    "pan_after_center": 0.0,
+    "eq": [],
+    "side_db": null
+   },
+   "sound": "strings"
+  },
+  {
+   "id": "Violin_Lead_Long",
+   "source_tracks": [
+    "Violin_Lead_Long"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": true,
+   "mix": {
+    "extra_db": 10.0,
+    "wet": 0.2,
+    "pan": 0.0,
+    "pan_after_center": 0.0,
+    "eq": [
+     {
+      "type": "peak",
+      "freq_hz": 3200.0,
+      "gain_db": -2.5,
+      "q": 1.2
+     }
+    ],
+    "side_db": null
+   },
+   "sound": "violin"
+  },
+  {
+   "id": "Strings_Pad_Long",
+   "source_tracks": [
+    "Strings_Pad_Long"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": true,
+   "mix": {
+    "extra_db": 1.0,
+    "wet": 0.26,
+    "pan": 0.0,
+    "pan_after_center": 0.0,
+    "eq": [
+     {
+      "type": "peak",
+      "freq_hz": 320.0,
+      "gain_db": -2.5,
+      "q": 1.0
+     }
+    ],
+    "side_db": null
+   },
+   "sound": "strings"
+  },
+  {
+   "id": "Horn_Epic",
+   "source_tracks": [
+    "Horn_Epic"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": true,
+   "mix": {
+    "extra_db": 0.0,
+    "wet": 0.26,
+    "pan": 0.12,
+    "pan_after_center": 0.0,
+    "eq": [],
+    "side_db": null
+   },
+   "sound": "horn"
+  },
+  {
+   "id": "Timpani_Pulse",
+   "source_tracks": [
+    "Timpani_Pulse"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": false,
+   "mix": {
+    "extra_db": 0.0,
+    "wet": 0.26,
+    "pan": 0.0,
+    "pan_after_center": 0.0,
+    "eq": [],
+    "side_db": null
+   },
+   "sound": "timpani"
+  },
+  {
+   "id": "Flute_Echo",
+   "source_tracks": [
+    "Flute_Echo"
+   ],
+   "instrument_type": "sound",
+   "license_ref": "musescore_general",
+   "group": "orchestra",
+   "use_cc1": true,
+   "mix": {
+    "extra_db": 1.0,
+    "wet": 0.26,
+    "pan": "center",
+    "pan_after_center": -0.1,
+    "eq": [
+     {
+      "type": "peak",
+      "freq_hz": 3000.0,
+      "gain_db": -1.5,
+      "q": 1.4
+     }
+    ],
+    "side_db": null
+   },
+   "sound": "flute"
+  }
+ ],
+ "mix": {
+  "group_gains_db": {
+   "piano": 0.0,
+   "orchestra": -0.5
+  },
+  "per_track_lu_norm": false
+ },
+ "reverb": {
+  "rt60_s": 1.8,
+  "predelay_ms": 22.0,
+  "lowcut_hz": 250.0,
+  "highcut_hz": 5000.0,
+  "energy_match_send": true
+ },
+ "automation": [
+  {
+   "id": "aria_bar20_23_swell",
+   "window_s": [
+    37.4,
+    38.0,
+    46.44,
+    47.04
+   ],
+   "curve": "raised_cosine",
+   "gain_db": {
+    "Strings_Pad_Long": 4.5,
+    "Violin_Lead_Long": 4.5
+   },
+   "low_shelf": {
+    "Strings_Pad_Long": {
+     "freq_hz": 160.0,
+     "gain_db": 2.0,
+     "q": 0.707
+    }
+   }
+  }
+ ],
+ "master": {
+  "mode": "linear_gain",
+  "tp_target_dbtp": -1.6,
+  "tp_ceiling_dbtp": -1.5,
+  "lock_lufs": false,
+  "tail_trim_threshold_db": -80.0,
+  "tail_pad_s": 0.5,
+  "tail_fade_out_s": 0.5,
+  "exports": {
+   "wav_subtype": "PCM_24",
+   "mp3_bitrate": "320k",
+   "mp3_sample_rate": 48000
+  }
+ },
+ "sections": [
+  {
+   "name": "開頭",
+   "bar_start": 1,
+   "bar_end": 7
+  },
+  {
+   "name": "撥弦",
+   "bar_start": 8,
+   "bar_end": 11
+  },
+  {
+   "name": "跳弓",
+   "bar_start": 12,
+   "bar_end": 15
+  },
+  {
+   "name": "獨白",
+   "bar_start": 16,
+   "bar_end": 19
+  },
+  {
+   "name": "主題",
+   "bar_start": 20,
+   "bar_end": 23
+  },
+  {
+   "name": "呼吸",
+   "bar_start": 24,
+   "bar_end": 25
+  },
+  {
+   "name": "主題尾",
+   "bar_start": 26,
+   "bar_end": 27
+  },
+  {
+   "name": "鐘聲",
+   "bar_start": 28,
+   "bar_end": 31
+  },
+  {
+   "name": "低音",
+   "bar_start": 32,
+   "bar_end": 33
+  },
+  {
+   "name": "回聲",
+   "bar_start": 34,
+   "bar_end": 35
+  },
+  {
+   "name": "主題二",
+   "bar_start": 36,
+   "bar_end": 39
+  },
+  {
+   "name": "推進",
+   "bar_start": 40,
+   "bar_end": 43
+  },
+  {
+   "name": "高潮一",
+   "bar_start": 44,
+   "bar_end": 51
+  },
+  {
+   "name": "號角",
+   "bar_start": 52,
+   "bar_end": 55
+  },
+  {
+   "name": "高潮二",
+   "bar_start": 56,
+   "bar_end": 69
+  },
+  {
+   "name": "頂點",
+   "bar_start": 70,
+   "bar_end": 72
+  },
+  {
+   "name": "退場",
+   "bar_start": 73,
+   "bar_end": 78
+  },
+  {
+   "name": "尾奏",
+   "bar_start": 79,
+   "bar_end": 83
+  }
+ ]
+}

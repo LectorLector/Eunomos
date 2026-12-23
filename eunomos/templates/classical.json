@@ -1,0 +1,35 @@
+{
+ "title": "古典（鋼琴＋弦樂四重奏）",
+ "tracks": [
+  {
+   "id": "Piano",
+   "group": "piano",
+   "pan": 0.0,
+   "sound": "piano"
+  },
+  {
+   "id": "Violin1",
+   "group": "orchestra",
+   "pan": -0.3,
+   "sound": "violin"
+  },
+  {
+   "id": "Violin2",
+   "group": "orchestra",
+   "pan": -0.15,
+   "sound": "violin"
+  },
+  {
+   "id": "Viola",
+   "group": "orchestra",
+   "pan": 0.15,
+   "sound": "viola"
+  },
+  {
+   "id": "Cello",
+   "group": "orchestra",
+   "pan": 0.3,
+   "sound": "cello"
+  }
+ ]
+}

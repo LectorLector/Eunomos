@@ -1,0 +1,1094 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eunomos.local/schemas/recipe.v0.schema.json",
+  "title": "Eunomos 專案檔",
+  "description": "一首歌的編曲與混音設定。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "project",
+    "midi",
+    "tracks",
+    "mix",
+    "reverb",
+    "automation",
+    "master"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.1.0"
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "name",
+        "log_name",
+        "sample_rate",
+        "tail_s",
+        "humanize"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "log_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sample_rate": {
+          "type": "integer",
+          "enum": [
+            44100,
+            48000,
+            96000
+          ]
+        },
+        "tail_s": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 30.0
+        },
+        "humanize": {
+          "type": "string",
+          "const": "none",
+          "description": "禁止任何隨機人性化。"
+        }
+      }
+    },
+    "midi": {
+      "type": "object",
+      "required": [
+        "filename",
+        "time_signature",
+        "preserve_tempo_map"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha1": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "length_s": {
+          "type": "number",
+          "minimum": 0.0
+        },
+        "time_signature": {
+          "type": "string",
+          "pattern": "^[0-9]+/[0-9]+$"
+        },
+        "preserve_tempo_map": {
+          "type": "boolean",
+          "const": true,
+          "description": "必須保留 MIDI 完整速度地圖。"
+        }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "presets_dir": {
+          "type": "string"
+        },
+        "stems_dir": {
+          "type": "string"
+        },
+        "work_dir": {
+          "type": "string"
+        },
+        "log_dir": {
+          "type": "string"
+        },
+        "out_dir": {
+          "type": "string"
+        },
+        "ffmpeg": {
+          "type": "string"
+        }
+      }
+    },
+    "tracks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "source_tracks",
+          "instrument_type",
+          "license_ref",
+          "group",
+          "mix"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_tracks": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "instrument_type": {
+            "type": "string",
+            "enum": [
+              "sound",
+              "audio",
+              "vst3",
+              "sampler",
+              "synth"
+            ]
+          },
+          "sound": {
+            "type": "string",
+            "minLength": 1,
+            "description": "內附音源的樂器代號（例：piano、flute、strings），見 eunomos/ai/instruments.py。"
+          },
+          "license_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "group": {
+            "type": "string",
+            "minLength": 1
+          },
+          "use_cc1": {
+            "type": "boolean",
+            "default": false
+          },
+          "mix": {
+            "$ref": "#/$defs/trackMix"
+          },
+          "audio_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "synth": {
+            "type": "object",
+            "description": "內建合成器的參數，見 engine/synth.py；沒寫的用預設值。"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "description": "使用者替這一軌選的顏色"
+          },
+          "sampler": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "內建取樣器：pads（鍵＝MIDI 音高）或 melodic（單一取樣當旋律樂器），檔案相對專案資料夾。",
+            "properties": {
+              "pads": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^([0-9]|[1-9][0-9]|1[01][0-9]|12[0-7])$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/samplerPad"
+                }
+              },
+              "melodic": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "file",
+                  "root"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "root": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 127
+                  },
+                  "attack_s": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10
+                  },
+                  "release_s": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10
+                  }
+                }
+              }
+            }
+          },
+          "vst3": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "plugin"
+            ],
+            "description": "通用 VST3 樂器：plugin 可填使用者設定的樂器 id、VST3 路徑，或系統 VST3 目錄裡的檔名（可省略 .vst3）。",
+            "properties": {
+              "plugin": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state_file": {
+                "type": "string",
+                "description": "插件狀態檔（raw_state 位元組），相對路徑以專案資料夾、再以共用預設目錄為基準"
+              },
+              "params": {
+                "type": "object"
+              },
+              "transpose": {
+                "type": "integer",
+                "minimum": -48,
+                "maximum": 48
+              },
+              "probe_note": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 127
+              }
+            }
+          },
+          "fx": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/$defs/fxSlot"
+            }
+          },
+          "sends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/sendEntry"
+            }
+          },
+          "lanes": {
+            "$ref": "#/$defs/laneMap"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "audio"
+            ],
+            "description": "U4：audio＝使用者音訊軌（clips 為片段）；一般樂器軌不寫此欄"
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/audioClip"
+            }
+          },
+          "out": {
+            "type": "string",
+            "minLength": 1,
+            "description": "乾聲改送到這條匯流排（不寫＝直接進主混音）"
+          },
+          "takes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/audioTake"
+            }
+          }
+        }
+      }
+    },
+    "mix": {
+      "type": "object",
+      "required": [
+        "group_gains_db",
+        "per_track_lu_norm"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "group_gains_db": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": -48.0,
+            "maximum": 24.0
+          }
+        },
+        "per_track_lu_norm": {
+          "type": "boolean",
+          "const": false,
+          "description": "禁止逐軌響度歸一化。"
+        }
+      }
+    },
+    "reverb": {
+      "type": "object",
+      "required": [
+        "rt60_s",
+        "predelay_ms",
+        "lowcut_hz",
+        "highcut_hz",
+        "energy_match_send"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rt60_s": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 20.0
+        },
+        "predelay_ms": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 500.0
+        },
+        "lowcut_hz": {
+          "type": "number",
+          "minimum": 10.0,
+          "maximum": 20000.0
+        },
+        "highcut_hz": {
+          "type": "number",
+          "minimum": 10.0,
+          "maximum": 20000.0
+        },
+        "energy_match_send": {
+          "type": "boolean"
+        }
+      }
+    },
+    "automation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "window_s",
+          "curve",
+          "gain_db",
+          "low_shelf"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "window_s": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "number",
+              "minimum": 0.0
+            }
+          },
+          "curve": {
+            "type": "string",
+            "enum": [
+              "raised_cosine"
+            ]
+          },
+          "gain_db": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "minimum": -48.0,
+              "maximum": 24.0
+            }
+          },
+          "low_shelf": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "freq_hz",
+                "gain_db",
+                "q"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "freq_hz": {
+                  "type": "number",
+                  "minimum": 20.0,
+                  "maximum": 20000.0
+                },
+                "gain_db": {
+                  "type": "number",
+                  "minimum": -24.0,
+                  "maximum": 24.0
+                },
+                "q": {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 20.0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "master": {
+      "type": "object",
+      "required": [
+        "mode",
+        "tp_target_dbtp",
+        "tp_ceiling_dbtp",
+        "lock_lufs",
+        "tail_trim_threshold_db",
+        "tail_pad_s",
+        "tail_fade_out_s",
+        "exports"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "linear_gain",
+            "tp_limiter"
+          ],
+          "default": "linear_gain"
+        },
+        "tp_target_dbtp": {
+          "type": "number",
+          "maximum": -1.5,
+          "minimum": -12.0
+        },
+        "tp_ceiling_dbtp": {
+          "type": "number",
+          "maximum": -1.5,
+          "minimum": -12.0
+        },
+        "target_lufs": {
+          "type": "number",
+          "maximum": -9.0,
+          "minimum": -40.0,
+          "description": "只在 tp_limiter 模式使用：整首想要的響度，會被峰值壓縮量的上限擋住。"
+        },
+        "lock_lufs": {
+          "type": "boolean",
+          "const": false,
+          "description": "不鎖固定響度目標。"
+        },
+        "legacy_lufs_guard": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "hi_lufs",
+            "lo_lufs",
+            "fallback_lufs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "hi_lufs": {
+              "type": "number"
+            },
+            "lo_lufs": {
+              "type": "number"
+            },
+            "fallback_lufs": {
+              "type": "number"
+            }
+          }
+        },
+        "tail_trim_threshold_db": {
+          "type": "number",
+          "maximum": -40.0
+        },
+        "tail_pad_s": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 10.0
+        },
+        "tail_fade_out_s": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 5.0
+        },
+        "exports": {
+          "type": "object",
+          "required": [
+            "wav_subtype",
+            "mp3_bitrate",
+            "mp3_sample_rate"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "wav_subtype": {
+              "type": "string",
+              "enum": [
+                "PCM_16",
+                "PCM_24",
+                "FLOAT"
+              ]
+            },
+            "mp3_bitrate": {
+              "type": "string",
+              "pattern": "^[0-9]+k$"
+            },
+            "mp3_sample_rate": {
+              "type": "integer",
+              "enum": [
+                44100,
+                48000
+              ]
+            }
+          }
+        }
+      }
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "bar_start",
+          "bar_end"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bar_start": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "bar_end": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "reference_audio": {
+      "type": "string",
+      "minLength": 1,
+      "description": "可選的 A/B 比較參考音檔路徑（相對於專案目錄或絕對路徑）。"
+    },
+    "ui": {
+      "type": "object",
+      "description": "U2：介面狀態（可選、向下相容）。loop＝循環區段（含結束小節）；scale＝鋼琴捲簾的音階提示。",
+      "additionalProperties": true,
+      "properties": {
+        "loop": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "start_bar",
+            "end_bar"
+          ],
+          "properties": {
+            "start_bar": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "end_bar": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "scale": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "root",
+            "mode"
+          ],
+          "properties": {
+            "root": {
+              "type": "string",
+              "enum": [
+                "C",
+                "C#",
+                "D",
+                "D#",
+                "E",
+                "F",
+                "F#",
+                "G",
+                "G#",
+                "A",
+                "A#",
+                "B"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "buses": {
+      "type": "array",
+      "description": "U3 自訂匯流排（送出的目的地）：推桿 gain_db＋效果槽。現有群組不需列在這裡（讀取時視為群組匯流排）。",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gain_db": {
+            "type": "number",
+            "minimum": -96.0,
+            "maximum": 24.0,
+            "default": 0.0
+          },
+          "fx": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/$defs/fxSlot"
+            }
+          },
+          "sends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/sendEntry"
+            }
+          },
+          "lanes": {
+            "$ref": "#/$defs/laneMap"
+          },
+          "out": {
+            "type": "string",
+            "minLength": 1,
+            "description": "乾聲改送到這條匯流排（不寫＝直接進主混音）"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "trackMix": {
+      "type": "object",
+      "required": [
+        "extra_db",
+        "wet",
+        "pan"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "extra_db": {
+          "type": "number",
+          "minimum": -48.0,
+          "maximum": 24.0
+        },
+        "wet": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "pan": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": -1.0,
+              "maximum": 1.0
+            },
+            {
+              "type": "string",
+              "const": "center"
+            }
+          ]
+        },
+        "pan_set": {
+          "type": "boolean",
+          "description": "使用者自己放的左右，自動混音不動它"
+        },
+        "pan_after_center": {
+          "type": "number",
+          "minimum": -1.0,
+          "maximum": 1.0,
+          "default": 0.0
+        },
+        "eq": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "freq_hz",
+              "gain_db",
+              "q"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "peak",
+                  "low_shelf",
+                  "high_shelf"
+                ]
+              },
+              "freq_hz": {
+                "type": "number",
+                "minimum": 20.0,
+                "maximum": 20000.0
+              },
+              "gain_db": {
+                "type": "number",
+                "minimum": -24.0,
+                "maximum": 24.0
+              },
+              "q": {
+                "type": "number",
+                "exclusiveMinimum": 0.0,
+                "maximum": 20.0
+              }
+            }
+          }
+        },
+        "side_db": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        },
+        "side_min_corr": {
+          "type": "number",
+          "minimum": -1.0,
+          "maximum": 1.0,
+          "default": 0.5
+        },
+        "mute": {
+          "type": "boolean",
+          "default": false
+        },
+        "solo": {
+          "type": "boolean",
+          "default": false
+        },
+        "solo_safe": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "fxSlot": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "U3 效果槽：kind＝eq／comp／delay／reverb（內建，params 見 docs/u3_mixing.md）或 vst3（plugin＋可選 state_file／license_ref）。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "eq",
+            "comp",
+            "delay",
+            "reverb",
+            "filter",
+            "deess",
+            "gate",
+            "duck",
+            "sat",
+            "tremolo",
+            "autopan",
+            "width",
+            "chorus",
+            "flanger",
+            "phaser",
+            "drive",
+            "crush",
+            "shift",
+            "limit",
+            "peq",
+            "ladder",
+            "vst3"
+          ]
+        },
+        "plugin": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "type": "object"
+        },
+        "bypass": {
+          "type": "boolean",
+          "default": false
+        },
+        "state_file": {
+          "type": "string"
+        },
+        "license_ref": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "duck 的觸發軌 id"
+        }
+      }
+    },
+    "sendEntry": {
+      "type": "object",
+      "required": [
+        "bus",
+        "db"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "bus": {
+          "type": "string",
+          "minLength": 1
+        },
+        "db": {
+          "type": "number",
+          "minimum": -96.0,
+          "maximum": 24.0
+        },
+        "pos": {
+          "type": "string",
+          "enum": [
+            "pre",
+            "post"
+          ],
+          "default": "post"
+        }
+      }
+    },
+    "laneMap": {
+      "type": "object",
+      "description": "U3 自動化車道：目標（volume／pan／send.<匯流排>／fx.<槽id>.<參數>）→ 點陣列（t 秒遞增）。",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": [
+            "t",
+            "v"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "t": {
+              "type": "number",
+              "minimum": 0.0
+            },
+            "v": {
+              "type": "number"
+            },
+            "curve": {
+              "type": "string",
+              "enum": [
+                "linear",
+                "scurve"
+              ],
+              "default": "linear"
+            }
+          }
+        }
+      }
+    },
+    "samplerPad": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "gain_db": {
+          "type": "number",
+          "minimum": -96,
+          "maximum": 24
+        },
+        "pan": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "pitch": {
+          "type": "number",
+          "minimum": -24,
+          "maximum": 24
+        },
+        "choke": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "oneshot": {
+          "type": "boolean"
+        }
+      }
+    },
+    "audioClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "file",
+        "start",
+        "src_offset_s",
+        "length_s",
+        "gain_db",
+        "fade_in_s",
+        "fade_out_s"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "相對於專案資料夾的路徑（通常 audio/<檔名>）"
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "src_offset_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "length_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gain_db": {
+          "type": "number",
+          "minimum": -96,
+          "maximum": 24
+        },
+        "fade_in_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "fade_out_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "stretch": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4.0,
+          "description": "長度倍率（2＝兩倍長）；length_s 是伸縮後的長度，src_offset_s 是原檔秒數"
+        },
+        "semitones": {
+          "type": "number",
+          "minimum": -24,
+          "maximum": 24
+        },
+        "tune": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "strength"
+          ],
+          "properties": {
+            "strength": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 100
+            },
+            "scale": {
+              "type": "string",
+              "description": "例 A:minor；不寫＝半音階"
+            },
+            "skip": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "take": {
+          "type": "string",
+          "description": "U6：來自哪一次錄音"
+        }
+      }
+    },
+    "audioTake": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "file",
+        "start",
+        "length_s",
+        "src_offset_s"
+      ],
+      "description": "U6 一次錄音：檔案的 src_offset_s 起、長 length_s 秒，對應時間軸 start。主軌（clips）從這些錄音挑段拼成。",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^t[0-9]+$"
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "length_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "src_offset_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

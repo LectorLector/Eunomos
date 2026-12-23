@@ -1,0 +1,23 @@
+{
+ "title": "民謠（木吉他、人聲、小提琴）",
+ "tracks": [
+  {
+   "id": "AcousticGuitar",
+   "group": "other",
+   "pan": -0.2,
+   "sound": "steel_guitar"
+  },
+  {
+   "id": "Voice",
+   "group": "other",
+   "pan": 0.0,
+   "sound": null
+  },
+  {
+   "id": "Fiddle",
+   "group": "orchestra",
+   "pan": 0.25,
+   "sound": "fiddle"
+  }
+ ]
+}
