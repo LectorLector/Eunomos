@@ -119,6 +119,7 @@ class EditNote:
     vel: int
     ch: int = 0
     off_vel: int = 0
+    own: bool = False  # 使用者自己改過或鎖住的音，AI 重寫時不動
 
     @property
     def end(self) -> int:
@@ -290,6 +291,27 @@ class EditModel:
                 self._swap_note(n, replace(n, id=nid))
                 nid += 1
             self.next_ids[key] = nid
+
+    # ---------- 使用者自己的音 ----------
+    def own(self, key: str, ids: Iterable[int], on: bool = True) -> int:
+        """標成自己的音（或取消）。回傳真的變了幾個。"""
+        n = 0
+        for x in self._pick(key, ids):
+            if x.own != on:
+                self._swap_note(x, replace(x, own=on))
+                n += 1
+        return n
+
+    def own_places(self) -> dict[str, list[list[int]]]:
+        """每一軌自己的音在哪裡，存進專案用（MIDI 檔記不了這件事）。"""
+        out = {k: sorted([n.start, n.pitch] for n in self.notes(k) if n.own) for k in self.groups}
+        return {k: v for k, v in out.items() if v}
+
+    def put_own(self, places: dict[str, list[list[int]]]) -> None:
+        for k, at in places.items():
+            if k in self.groups:
+                want = {(a, b) for a, b in at}
+                self.own(k, [n.id for n in self.notes(k) if (n.start, n.pitch) in want])
 
     def _swap_note(self, old: EditNote, new: EditNote) -> None:
         lst = self.tracks[old.src].notes

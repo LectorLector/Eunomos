@@ -11,6 +11,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+from eunomos import speak
 from eunomos.assets.config import (
     ensure_shared_presets_dir,
     get_assets_config_path,
@@ -222,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[OK] 模型都準備好了", flush=True)
         return 0
 
+    speak.use(speak.saved_language())
     cfg_path = Path(args.assets_config) if args.assets_config else get_assets_config_path()
 
     if args.batch or args.run_script:
@@ -238,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         failed = False
         for r in results:
             prefix = "OK" if r.ok else "ERR"
-            print(f"[{prefix}] {r.message}")
+            print(f"[{prefix}] {speak.tr(r.message)}")
             if not r.ok:
                 failed = True
         return 1 if failed else 0
@@ -249,6 +251,10 @@ def main(argv: list[str] | None = None) -> int:
         from eunomos.gui import EunomosMainWindow
 
         app = QApplication(sys.argv)
+        if speak.english():
+            from eunomos.gui.speak_qt import use_english
+
+            use_english()
         from PySide6.QtGui import QIcon
 
         from eunomos.gui.theme.loader import get_bundled_theme_dir

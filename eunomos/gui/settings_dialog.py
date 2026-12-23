@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eunomos import speak
 from eunomos.assets.config import (
     get_home_dir,
     load_assets_config,
@@ -49,6 +50,15 @@ class SettingsDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 20, 24, 20)
         lay.setSpacing(12)
+        form = QFormLayout()
+        self.language = QComboBox()
+        for key, name in speak.LANGUAGES.items():
+            self.language.addItem(name, key)
+        self.language.setCurrentIndex(self.language.findData(speak.saved_language()))
+        self.language.setToolTip("換語言以後，下次打開 Eunomos 就會換")
+        form.addRow("語言 Language", self.language)
+        lay.addLayout(form)
+
         lay.addWidget(self._title("資料夾"))
         home = QLabel(f"程式、模型和音源都在 {get_home_dir()}")
         home.setObjectName("SettingsNote")
@@ -136,5 +146,7 @@ class SettingsDialog(QDialog):
                 return
             self.config[key] = str(path)
         save_assets_config(self.config, self.config_path)
+        if self.language.currentData() != speak.saved_language():
+            speak.save_language(self.language.currentData())
         save_ui_setting("rec", {**rec_settings(), **{k: box.currentData() for k, box in self.devices.items()}})
         self.accept()

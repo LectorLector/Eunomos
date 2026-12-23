@@ -192,11 +192,12 @@ class PatternCommandsMixin:
                 vel = int(_num(opts.get("vel", str(STEP_VEL)), "vel", 1, 127))
                 clear(m, key, bar, pitch)
                 t0, length = bar_span(m, bar)
-                count = 0
+                count, ids = 0, []
                 for ch, (start, dur) in zip(pat, step_ticks(t0, length, len(pat), swing)):
                     if ch in "xXo":
-                        m.add_note(key, start, pitch, max(1, dur), step_velocity(ch, vel))
+                        ids.append(m.add_note(key, start, pitch, max(1, dur), step_velocity(ch, vel)))
                         count += 1
+                self._touched(m, key, ids)  # type: ignore[attr-defined]
                 return f"{key} 第 {bar} 小節 {pitch_name(pitch)}：{count} 下", {"track": key}
             if sub == "fill":
                 usage = "step fill <軌> <來源小節> to <起>-<迄>"

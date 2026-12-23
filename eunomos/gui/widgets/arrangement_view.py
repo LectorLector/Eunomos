@@ -51,6 +51,7 @@ from eunomos.engine.plugin_scan import INSTRUMENT
 from eunomos.engine.synth import PRESET_NAMES
 from eunomos.gui.widgets.fx_dialogs import InstrumentWindow, SynthDialog, ask_db, param_range, pick_plugin
 from eunomos.gui.theme import ThemeManager
+from eunomos.speak import english
 from eunomos.gui.widgets.piano_roll import _build_bar_beat_times
 from eunomos.gui.widgets.track_style import draw_nine, source_tag, track_color, track_title
 
@@ -167,6 +168,7 @@ class _ArrangementCanvas(QWidget):
 
     seek_requested = Signal(float)
     track_double_clicked = Signal(str)
+    part_double_clicked = Signal(str, int)  # 軌道、第幾段（0 起算）
     edit_command = Signal(str)  # 滑鼠放開時送出的「一條」編輯指令
     ruler_double_clicked = Signal(int)  # 小節號
     context_requested = Signal(object, object)  # (畫布座標 QPointF, 全域座標 QPoint)
@@ -699,6 +701,10 @@ class _ArrangementCanvas(QWidget):
     def _x_to_t(self, x: float) -> float:
         return max(0.0, (x - self.HEADER_W) / self._px_per_sec)
 
+    def _section_index(self, bar: int) -> int:
+        """這一小節在第幾段（0 起算）；不在任何一段是 -1。"""
+        return next((i for i, (_, _, a, b) in enumerate(self.section_bar_ranges()) if a <= bar <= b), -1)
+
     def _section_at_bar(self, bar: int) -> tuple[str, int, int] | None:
         for name, _s, a, b in self.section_bar_ranges():
             if a <= bar <= b:
@@ -843,7 +849,11 @@ class _ArrangementCanvas(QWidget):
             lane_idx = self._y_to_lane_idx(y)
             if 0 <= lane_idx < len(self._lanes):
                 self._selected_lane_idx = lane_idx
-                self.track_double_clicked.emit(self._lanes[lane_idx].track_id)
+                part = self._section_index(self.bar_at(self._x_to_t(x))) if x >= self._scroll_x + self.HEADER_W else -1
+                if part >= 0:  # 點在哪一段，就單獨打開那一段
+                    self.part_double_clicked.emit(self._lanes[lane_idx].track_id, part)
+                else:
+                    self.track_double_clicked.emit(self._lanes[lane_idx].track_id)
                 self.update()
         super().mouseDoubleClickEvent(event)
 
@@ -1179,6 +1189,7 @@ class ArrangementViewWidget(QFrame):
 
     seek_requested = Signal(float)
     track_double_clicked = Signal(str)
+    part_double_clicked = Signal(str, int)  # 軌道、第幾段（0 起算）
     notice = Signal(str)  # 要讓使用者看到的一句話
 
     def __init__(self, theme_manager: ThemeManager | None = None, parent: QWidget | None = None) -> None:
@@ -1210,6 +1221,7 @@ class ArrangementViewWidget(QFrame):
         self.canvas = _ArrangementCanvas(theme_manager=self._theme)
         self.canvas.seek_requested.connect(self.seek_requested.emit)
         self.canvas.track_double_clicked.connect(self.track_double_clicked.emit)
+        self.canvas.part_double_clicked.connect(self.part_double_clicked.emit)
         self.canvas.edit_command.connect(self._exec)
         self.canvas.auto_command.connect(self._exec)
         self._auto_targets: dict[str, str] = {}  # 每軌一條可見車道（純檢視狀態，不進專案）
@@ -1250,13 +1262,14 @@ class ArrangementViewWidget(QFrame):
         self.fit_btn = QPushButton("全曲")
         self.fit_btn.setObjectName("ArrFitBtn")
         self.fit_btn.setProperty("role", "compact")
-        self.fit_btn.setFixedSize(38, 20)
+        fit = max(38, self.fit_btn.fontMetrics().horizontalAdvance(self.fit_btn.text()) + 8) if english() else 38
+        self.fit_btn.setFixedSize(fit, 20)
         self.fit_btn.clicked.connect(self._on_fit_clicked)
 
         zl.addWidget(self.zoom_out_btn)
         zl.addWidget(self.zoom_in_btn)
         zl.addWidget(self.fit_btn)
-        self.zoom_bar.setFixedSize(20 + 20 + 38 + 4, 20)
+        self.zoom_bar.setFixedSize(20 + 20 + fit + 4, 20)
         self.zoom_bar.raise_()
         self._place_zoom_bar()
 
@@ -1386,6 +1399,13 @@ class ArrangementViewWidget(QFrame):
         if idx >= 0:
             lane = c._lanes[idx]
             tid = lane.track_id
+            if lane.kind != "audio":
+                part = c._section_index(c.bar_at(c._x_to_t(x))) if x >= c._scroll_x + c.HEADER_W else -1
+                if part >= 0:
+                    name = c.section_bar_ranges()[part][0]
+                    menu.addAction(f"單獨編輯「{name}」", lambda: self.part_double_clicked.emit(tid, part))
+                menu.addAction("編輯整軌", lambda: self.track_double_clicked.emit(tid))
+                menu.addSeparator()
             sub = menu.addMenu("自動化…")
             for tgt in self._auto_targets_for(tid):
                 sub.addAction(tgt, lambda t=tgt, i=tid: self.show_auto(i, t))

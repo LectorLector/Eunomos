@@ -138,6 +138,7 @@ class Wish:
         if not t:
             self.seconds = None
             return
+        t = re.sub(r"\s*sec(ond)?s?\b", "秒", re.sub(r"\s*min(ute)?s?\b", "分鐘", t, flags=re.I), flags=re.I)
         m = re.fullmatch(r"(?:(\d+(?:\.\d+)?)\s*分鐘?半?|(\d+):)?\s*(?:(\d+)\s*秒?)?", t)
         if not m or not any(m.groups()):
             raise PlanError(f"長度看不懂：{t}（例：2:30、150 或 2 分鐘）")

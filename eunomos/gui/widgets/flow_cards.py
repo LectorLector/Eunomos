@@ -16,6 +16,7 @@ from eunomos.ai.tunes import BACK, SING, Tune
 from eunomos.gui.theme import ThemeManager
 from eunomos.gui.widgets.icons import IconButton
 from eunomos.gui.widgets.keys import KeySound
+from eunomos.speak import english, tr
 
 HINTS = {
     "題材": "寫什麼人、地方或事情", "用途": "放在哪裡、多長", "氣氛": "聽起來怎樣", "起伏": "從頭到尾怎麼變", "聲音": "想聽到的樂器",
@@ -50,6 +51,7 @@ class GrowingText(QPlainTextEdit):
         r = super().event(e)
         if e.type() in (QEvent.Type.Resize, QEvent.Type.FontChange, QEvent.Type.StyleChange):
             self._fit()
+            QTimer.singleShot(0, self, self._fit)  # 換行要等裡面排好才算得準
         return r
 
     def keyPressEvent(self, e: QKeyEvent) -> None:  # type: ignore[override]
@@ -126,7 +128,7 @@ class PageCard(Card):
             f = PageField(HINTS[k])
             f.setObjectName("PageField")
             f.setAccessibleName(k)
-            f.setPlainText("；".join(page.get(k, [])))
+            f.setPlainText(tr("；".join(page.get(k, []))))
             f.left.connect(lambda k=k: self._save(k))
             f.submitted.connect(lambda k=k: self._save(k))
             inner.addWidget(f)
@@ -231,6 +233,9 @@ class Strength(QWidget):
 
 def singers(now: str, keys: list[str]) -> QComboBox:
     box = QComboBox()
+    if english():  # 英文名字長，選單的寬度跟著卡片，不跟著最長的名字
+        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        box.setMinimumContentsLength(4)
     for k in dict.fromkeys([now, *keys]):
         box.addItem(INSTRUMENTS[k].name, k)
     return box

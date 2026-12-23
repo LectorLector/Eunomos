@@ -67,6 +67,7 @@ class Composer:
         self.progress = progress or (lambda _t: None)
         self.sung: list[Note] = []  # 使用者給的旋律；有的話，每一段都從它發展
         self.lines: dict[int, list[Note]] = {}  # 第幾段（0 起算）要唱使用者的哪幾句
+        self.own: dict[int, list[Note]] = {}  # 第幾段（0 起算）裡使用者自己改過的音，一個都不動
 
     # ───────────── 主題草稿 ─────────────
     def sketches(self, song: Song, count: int, first_seed: int, players: list[str] | None = None,
@@ -127,6 +128,7 @@ class Composer:
         if rewrite == ["drums"]:
             return self._drummer(song, index, theme, before, [Take(given, INSTRUMENTS[sec.lead].program, 0, bars=sec.bars)] * count, first_seed)
         players = rewrite or list(sec.players)
+        own = [n for n in self.own.get(index, []) if n.program in {INSTRUMENTS[k].program for k in players}]
         past, heard = self._memory(song, sec, theme, before, t0)
         groove = {} if sec.relation == "contrast" else groove_of(heard, song.beats)
         third = triplets(theme.notes)
@@ -145,7 +147,7 @@ class Composer:
         whole = line and line[-1].end > (sec.bars - 1) * song.beats
         alone = []
         if sec.relation == "theme" and not mine and whole and players == [sec.lead]:
-            alone = [Take(line, lead, first_seed, bars=sec.bars)]
+            alone = [Take(overlay(line, own), lead, first_seed, bars=sec.bars)]
             openings = [head]
         jobs, starts = [], []
         growing = keep is None and self.sung and not mine and sec.lead in players and sec.relation != "theme"
@@ -162,11 +164,14 @@ class Composer:
                 part = _continue(part, lead, t0 + (spans(opening)[0][1] if growing else max(n.end for n in opening)), song.bpm)
                 if whole and opening is line:
                     part = replace(part, voices={p: v for p, v in part.voices.items() if p != lead})
-            starts.append(given + opening)
+            for p in {n.program for n in own}:
+                if BY_PROGRAM[p].poly == 1:  # 一次只能出一個音的樂器，使用者的音在響的時候讓開
+                    part = _leave_room(part, p, spans(_shift([n for n in own if n.program == p], t0)), song.bpm)
+            starts.append(given + overlay(opening, own))
             jobs.append((part, _shift(starts[-1], t0)))
         takes = self._run(song, sec, jobs, past, t0)
         for t, start in zip(takes, starts):
-            t.notes = sorted((_give_way(t.notes, [n for n in start if n.program == lead]) if growing else t.notes) + start)
+            t.notes = overlay((_give_way(t.notes, [n for n in start if n.program == lead]) if growing else t.notes) + start, own)
         return self._sorted(alone + takes, song, sec, theme, fixed=mine or bool(rewrite) and sec.lead not in rewrite,
                             own=max(n.end for n in line) if mine else 0.0)
 
@@ -205,6 +210,7 @@ class Composer:
         bar = song.beats
         last = [n for n in before if n.program == DRUMS and n.start >= t0 - 8 * bar]
         groove = groove_of(last, bar) if last and sec.relation != "contrast" else {}
+        own = [n for n in self.own.get(index, []) if n.program == DRUMS]
         jobs = []
         for i, base in enumerate(bases):
             part = _parts(song, sec, t0, first_seed + i, ["drums"], triplets(base.notes), groove)
@@ -213,12 +219,77 @@ class Composer:
             jobs.append((replace(
                 part, budget=DRUM_HITS[sec.energy], crowd=0.2, push=0.5 * sec.energy, temperature=min(part.temperature, 0.95),
                 onsets=grid(song.bpm, t0, sec.bars * bar, half, *fine, bar, 1.6),
-            ), _shift(base.notes, t0)))
+            ), _shift(sorted(base.notes + own), t0)))
         takes = self._run(song, sec, jobs, past, t0)
         for t, base in zip(takes, bases):
             t.surprise = base.surprise or t.surprise
-            t.notes = sorted(t.notes + base.notes)
+            t.notes = overlay(t.notes + base.notes, own)
         return self._sorted(takes, song, sec, theme, fixed=True)
+
+    # ───────────── 只改幾小節 ─────────────
+    def patch(
+        self, song: Song, sec: Section, bar0: int, span: tuple[float, float], bases: list[list[Note]], old: list[Note],
+        rewrite: list[str], first_seed: int, lift: int = 0,
+    ) -> list[Take]:
+        """只重寫 span（曲首算起的拍）裡的幾件樂器，前後和其他人都照舊。
+
+        sec：這幾小節的樣子，從第 bar0 小節（0 起算）開始；bases：每個版本裡不動的全曲音符；old：原本在那裡、要換掉的音；
+        lift：想往高（正）或往低（負）幾個半音。回傳的音符從曲首算，只有新寫的。
+        """
+        t0, (a, b) = bar0 * song.beats, span
+        unit = beat_units(song.bpm)
+        programs = {INSTRUMENTS[k].program for k in rewrite}
+        near = [n for n in bases[0] + old if t0 - 8 * song.beats <= n.start < b + 8 * song.beats]
+        mine = {p: [n for n in near if n.program == p] or [n for n in bases[0] + old if n.program == p] for p in programs}
+        jobs, past = [], []
+        for i, base in enumerate(bases):
+            part = _parts(song, sec, t0, first_seed + i, rewrite, triplets([replace(n, start=n.start % song.beats) for n in near]),
+                          groove_of([n for n in base if n.program in programs and t0 - 8 * song.beats <= n.start < t0], song.beats))
+            voices = {}
+            for p, v in part.voices.items():
+                if p != DRUMS and mine[p]:  # 留在這一軌原本的音域附近，才接得起來
+                    low, high = min(n.pitch for n in mine[p]) - 4 + lift, max(n.pitch for n in mine[p]) + 4 + lift
+                    fit = tuple(x for x in v.pitches if low <= x <= high)
+                    if len(fit) >= 5:
+                        v = replace(v, pitches=fit, colour=tuple(x for x in v.colour if low <= x <= high))
+                voices[p] = replace(v, since=round(a * unit), rests=v.rests if sec.bars > 2 else ())
+            part = replace(part, end=round(b * unit) - 1, voices=voices)
+            here = [n for n in base if a <= n.start < b]
+            for p in programs:
+                if BY_PROGRAM[p].poly == 1:
+                    part = _leave_room(part, p, spans([n for n in here if n.program == p]), song.bpm)
+            tune = [n for n in base if n.program == part.leader and a - 8 * song.beats <= n.start < a]
+            jobs.append((part, sorted(set(tune + [n for n in base if a <= n.start < b + 2 * song.beats]))))
+            past = _events([n for n in base if a - 12 * song.beats <= n.start < a], song.bpm)
+        takes = self._run(song, sec, jobs, past)
+        was = {(n.start, n.pitch, n.program) for n in old}
+        for t, base in zip(takes, bases):
+            fresh = [replace(n, dur=round(min(n.dur, b - n.start), 4)) for n in t.notes if a <= n.start < b - 1e-6]
+            after = [n for n in base if n.program in programs and a <= n.start]
+            t.notes = [n for n in overlay(fresh + after, after) if n not in set(after)]
+            self._seam(t, song, sec, base, (a, b), programs)
+            if was and {(n.start, n.pitch, n.program) for n in t.notes} == was:
+                t.report.faults.append("和原來一樣")
+        return self._order(takes)
+
+    def _seam(self, t: Take, song: Song, sec: Section, base: list[Note], span: tuple[float, float], programs: set[int]) -> None:
+        """連前後兩小節一起看：接得順不順、有沒有撞在一起、有沒有人整段沒出聲。"""
+        (a, b), bar = span, song.beats
+        first = max(0, int(a // bar) - 2)
+        last = max(first + 4, math.ceil(b / bar) + 1)
+        every = sorted([n for n in base if first * bar <= n.start < last * bar] + t.notes)
+        t.report = examine(every, t.lead, bar, first * bar, last - first)
+        hard = ("半音碰撞太多", "旋律跳得太遠")
+        t.report.faults = [x for x in t.report.faults if x in hard]
+        if not t.notes:
+            t.report.faults.append("沒有音符")
+        if _nobody(_shift([n for n in every if n.end > a], -a), b - a) > 1.25 * bar:
+            t.report.faults.append(HOLE)
+        t.rank = liking(t.report, t.surprise, [t.surprise], None, 0.0, song.complexity) if t.report.numbers else -9.0
+        for p in programs - {DRUMS}:
+            line = lead_line([n for n in every if n.program == p], p)
+            t.rank -= sum(0.25 * max(0, abs(y.pitch - x.pitch) - 9) for x, y in zip(line, line[1:]) if x.start < a <= y.start or x.start < b <= y.start)
+        t.rank -= ABSENT * len(programs - {n.program for n in t.notes}) / len(programs)
 
     @staticmethod
     def _theme_line(theme: Take, sec: Section, song: Song) -> list[Note]:
@@ -410,6 +481,20 @@ def _give_way(notes: list[Note], given: list[Note]) -> list[Note]:
             n = replace(n, dur=min([n.dur, *(a - n.start for a, _ in taken if a > n.start)]))
         out.append(n)
     return out
+
+
+def overlay(notes: list[Note], own: list[Note]) -> list[Note]:
+    """把使用者自己的音放上去：同一件樂器同一時間撞到的，讓給使用者的。"""
+    out = set(own)
+    for n in notes:
+        mine = [o for o in own if o.program == n.program]
+        if BY_PROGRAM[n.program].poly > 1:
+            mine = [o for o in mine if o.pitch == n.pitch]
+        if any(o.start - 1e-6 <= n.start < o.end - 1e-6 for o in mine):
+            continue
+        stop = min((o.start for o in mine if o.start > n.start), default=n.end)
+        out.add(replace(n, dur=round(min(n.dur, stop - n.start), 4)))
+    return sorted(out)
 
 
 def _silence(line: list[Note], end: float) -> float:

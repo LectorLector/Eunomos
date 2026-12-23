@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eunomos import speak
 from eunomos.ai import guide, hum, idea
 from eunomos.ai.hum import Melody, RawNote
 from eunomos.ai.instruments import INSTRUMENTS
@@ -703,7 +704,10 @@ class GuideDialog(QDialog):
 
         def work() -> None:
             try:
-                self._wondered.emit(ticket, idea.wonder(self.session.runtime.language(), text, seed))
+                lm = self.session.runtime.language()
+                d = idea.wonder(lm, speak.hear(lm, text), seed)
+                speak.explain(lm, [str(d["question"])])
+                self._wondered.emit(ticket, d)
             except Exception:  # 想不出來就用原本的問題，不打斷他
                 pass
 

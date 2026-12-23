@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from collections import Counter, defaultdict
 from dataclasses import replace
@@ -448,6 +449,38 @@ class Soloist:
         return out
 
     # ───────────── 一段 ─────────────
+    def patch(self, i: int, now: list[Note], span: tuple[float, float], seed: int) -> Take:
+        """只重寫這一段裡的幾小節。now：這一段現在的鋼琴，span：要換掉哪裡，都從段落開頭算。旋律與和聲的安排不變。"""
+        song, sec = self.song, self.song.sections[i]
+        a, b = span
+        self.hands.pop(i, None)
+        self.now, tune = self.chords[i], self.tunes[i]
+        self.right, self.left = (HANDS.get(x, Hand("", h, "", ("空",), (60,), 12, 1, "", ())) for x, h in ((sec.right, True), (sec.left, False)))
+        was = [replace(n, pitch=n.pitch - sec.move) for n in now]
+        self.out = split_hands([n for n in was if n.start < a])
+        rnd, faults, worst = random.Random(seed), [], 0.0
+        for t0 in (float(UNIT * k) for k in range(int(a // UNIT), math.ceil(b / UNIT))):
+            self.check()
+            keep = {h: [n for n in self.out[h] if n.start < t0] for h in (R, L)}
+            tries = []
+            for attempt in range(TRIES):
+                self.out = {h: list(keep[h]) for h in (R, L)}
+                bad = self._faults(sec, tune, t0, self._write_unit(sec, tune, t0, attempt, rnd.randrange(1, 9999)), i in self.given)
+                tries.append((sum(x for x, _ in bad), self.out, [m for _, m in bad]))
+                if tries[-1][0] < FINE_ENOUGH:
+                    break
+            total, self.out, why = min(tries, key=lambda x: x[0])
+            if total >= WEAK:
+                worst, faults = worst + total, faults + why
+        fresh = {replace(n, pitch=n.pitch + sec.move, program=R, dur=round(min(n.dur, b - n.start), 4)) for h in (R, L) for n in self.out[h] if a <= n.start < b}
+        one: dict[tuple[float, int], Note] = {}
+        for n in sorted(fresh):  # 兩手彈到同一個鍵，只留長的
+            if (n.start, n.pitch) not in one or one[n.start, n.pitch].dur < n.dur:
+                one[n.start, n.pitch] = n
+        take = Take(sorted(one.values()), R, seed, bars=sec.bars)
+        take.report.faults, take.rank = list(dict.fromkeys(faults)), -worst
+        return take
+
     def write(self, i: int, before: list[Note], seed: int) -> Take:
         """寫一段。before：前面已經定下來的全曲音符（起點從曲首算）。"""
         song, sec = self.song, self.song.sections[i]

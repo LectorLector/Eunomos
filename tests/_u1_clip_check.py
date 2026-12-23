@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QLineEdit, QPushButton, QWidget  # noqa: E402
 
 
 def clipped_widgets(root) -> list[str]:
@@ -59,6 +60,9 @@ def main() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="cdaw_clip_"))
     os.environ["EUNOMOS_CONFIG_DIR"] = str(tmp / "cfg")
     os.environ["EUNOMOS_DATA_DIR"] = str(tmp / "data")
+    from eunomos import speak
+
+    speak.use("en" if "en" in sys.argv else "zh")
     app = QApplication(sys.argv)
     from eunomos.console import ConsoleSession
     from eunomos.gui import EunomosMainWindow, NullAudioBackend
@@ -86,6 +90,15 @@ def main() -> None:
         w.theme_manager.set_mode(mode, persist=False)
         settle()
         out[mode] = clipped_widgets(w)
+    w.open_piano_roll(session.recipe["tracks"][0]["id"])
+    roll = w._open_piano_rolls[-1]
+    roll.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    roll.show()
+    settle()
+    out["roll"] = clipped_widgets(roll)
+    own = sorted([session.recipe["project"]["name"], *(x["name"] for x in session.recipe["sections"])], key=len, reverse=True)  # 使用者取的名字不翻
+    out["han"] = sorted({t for x in w.findChildren(QWidget) + roll.findChildren(QWidget) for t in (x.toolTip(), x.text() if isinstance(x, (QLabel, QAbstractButton)) else "", x.placeholderText() if isinstance(x, QLineEdit) else "")
+                         if speak.HAN.search(re.sub("|".join(map(re.escape, own)), "", t))} if speak.english() else [])
     out["platform"] = app.platformName()
     print("RESULT_JSON " + json.dumps(out, ensure_ascii=False))
     w.close()

@@ -19,6 +19,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from eunomos.files import NO_WINDOW, safe_name
+from eunomos.speak import tr
 from eunomos.recipe import validate_recipe
 
 from .cache import StemCache, compute_stem_cache_key, hash_file_or_label
@@ -456,13 +457,13 @@ def run_mix_and_master(
     mp3_path: Path | None = None
 
     if export_wav:
-        wav_path = out_path / f"{name}_母帶.wav"
+        wav_path = out_path / f"{name}_{tr('母帶')}.wav"
         subtype = mcfg["exports"].get("wav_subtype", "PCM_24")
         sf.write(str(wav_path), mastered.T, sr, subtype=subtype)
         master_info["wav_ebur128"] = ebur128(wav_path, ffmpeg=ffmpeg)
 
     if export_mp3 and wav_path is not None:
-        mp3_path = out_path / f"{name}_試聽.mp3"
+        mp3_path = out_path / f"{name}_{tr('試聽')}.mp3"
         bitrate = mcfg["exports"].get("mp3_bitrate", "320k")
         subprocess.run(
             [

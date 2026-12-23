@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, Any, Iterable
 
 import soundfile as sf
 
+from eunomos import speak
 from eunomos.ai import idea, recital
 from eunomos.ai.amt import MusicModelError
-from eunomos.ai.compose import HOLE, Composer, Take, _shift
+from eunomos.ai.compose import HOLE, Composer, Take, _shift, overlay
 from eunomos.ai.idea import LanguageModelError
 from eunomos.ai.hum import HumError, Melody, RawNote, listen, placed, tidy
 from eunomos.ai.instruments import BY_PROGRAM, DRUMS, INSTRUMENTS, Instrument
@@ -45,9 +46,9 @@ TPB = 480
 KEPT = 5  # 每一段留幾個版本給使用者換
 TRIES = 3  # 一批裡沒有一個能用時，最多寫幾批
 GROUPS = ((8, "piano"), (16, "percussion"), (24, "piano"), (40, "other"), (56, "strings"), (64, "brass"), (80, "woodwind"))
-SONG_USAGE = "song start|talk|page|tunes|tune|arrange|write|take|set|cut|add|remove|move|show|back|want|new|mine|pick …"
+SONG_USAGE = "song start|talk|page|tunes|tune|arrange|write|take|redo|swap|ask|keep|kept|open|set|cut|add|remove|move|show|back|want|new|mine|pick …"
 VERBS = ("want", "new", "mine", "pick", "write", "take", "set", "cut", "add", "remove", "move", "show",
-         "start", "talk", "page", "tunes", "tune", "say", "arrange", "back", "resume", "leave")
+         "start", "talk", "page", "tunes", "tune", "say", "arrange", "back", "resume", "leave", "redo", "swap", "ask", "keep", "kept", "open")
 HUM_USAGE = "hum <錄音檔> | hum notes C4:1 -:0.5 … | hum key|bpm|beats|step|start|move … | hum song [想要的歌] | hum place <軌> <小節>"
 
 
@@ -255,11 +256,14 @@ class SongCommandsMixin:
         theme: Take | None = None, flow: dict[str, Any] | None = None,
     ) -> None:
         """sung：使用者給的主題；lines：其他段要唱的句子；theme：已經選好的主旋律；flow：前面幾步的內容。"""
+        if speak.english():
+            self._in_english([song.title])  # type: ignore[attr-defined]
+            song.title = speak.tr(song.title)
         safe = re.sub(r'[\\/:*?"<>|\s]+', "_", song.title).strip("._") or "新歌"
         folder, n = self.projects_dir / safe, 2
         while folder.exists():
             folder, n = self.projects_dir / f"{safe}_{n}", n + 1
-        rec = self._empty_recipe(folder.name)  # type: ignore[attr-defined]
+        rec = self._empty_recipe(folder.name if n > 2 or not speak.english() else song.title)  # type: ignore[attr-defined]
         for key in song.palette:
             self._add_song_track(rec, INSTRUMENTS[key])
         self._name_sections(rec, song)
@@ -320,6 +324,7 @@ class SongCommandsMixin:
                     raise EditError(f"{INSTRUMENTS[k].name}沒有在這一段演奏，先用 `song add {k} <段>` 加進來")
             composer = self._composer(song, state)
             parts = [self._read_part(m, rec, song, i) for i in range(len(song.sections))]
+            composer.own = {i: self._read_part(m, rec, song, i, own=True) for i in only}
             soloist = self._soloist(composer, song, state) if any(s.solo for s in song.sections) else None
             theme = self._theme(composer, song, state)
             report = []
@@ -341,7 +346,8 @@ class SongCommandsMixin:
                     only[step - 1:] = []
                     break
                 older = state["versions"].get(str(i + 1), []) if song.sections[i].solo else []  # 獨奏一次只寫一個，舊的留著可以換回來
-                ids = [*self._store_takes(takes[:KEPT], state), *older][:KEPT]
+                own = set(composer.own[i])  # 自己的音不存進版本，換版本時才不會出現兩次
+                ids = [*self._store_takes([replace(t, notes=[n for n in t.notes if n not in own]) for t in takes[:KEPT]], state), *older][:KEPT]
                 state["versions"][str(i + 1)] = ids
                 state["chosen"][str(i + 1)] = ids[0]
                 parts[i] = takes[0].notes
@@ -351,6 +357,8 @@ class SongCommandsMixin:
             names = "、".join(f"「{r['name']}」" for r in report)
             weak = [r["name"] for r in report if r["faults"]]
             tail = f"。{'、'.join(weak)}不太滿意，建議再寫一次" if weak else ""
+            kept = sum(len(composer.own[i]) for i in only)
+            tail += f"。你自己改過的 {kept} 個音都留著" if kept else ""
             return f"寫好{names}{stopped or tail}", {"sections": report}
 
         return self._edit_apply(cmd, run)  # type: ignore[attr-defined]
@@ -406,6 +414,7 @@ class SongCommandsMixin:
         """兩隻手寫一段。這一段如果還有別的樂器：只改鋼琴時照舊，全部重寫時請它們聽著鋼琴再寫。"""
         before = [n for k in range(i) for n in _shift(parts[k], song.start_bar(k) * song.beats)]
         take = soloist.write(i, before, self._seed())
+        take.notes = overlay(take.notes, [n for n in composer.own.get(i, []) if n.program == INSTRUMENTS["piano"].program])
         others = [k for k in (some or song.sections[i].players) if k != "piano"]
         kept = [n for n in parts[i] if some and BY_PROGRAM[n.program].key not in some]
         if others:
@@ -455,8 +464,8 @@ class SongCommandsMixin:
                 out[INSTRUMENTS[k].program] = found
         return out
 
-    def _read_part(self, m: EditModel, rec: dict[str, Any], song: Song, i: int) -> list[Note]:
-        """目前專案裡這一段真正的音符，包含使用者自己改過的。"""
+    def _read_part(self, m: EditModel, rec: dict[str, Any], song: Song, i: int, own: bool = False) -> list[Note]:
+        """目前專案裡這一段真正的音符，包含使用者自己改過的。own：只要使用者自己的。"""
         a = song.start_bar(i) * song.beats * m.tpb
         b = a + song.sections[i].bars * song.beats * m.tpb
 
@@ -468,7 +477,7 @@ class SongCommandsMixin:
         return sorted(
             note(n, prog)
             for prog, tid in self._song_tracks(rec, song).items() if tid in m.groups
-            for n in m.notes(tid) if a <= n.start < b
+            for n in m.notes(tid) if a <= n.start < b and (n.own or not own)
         )
 
     def _put(
@@ -492,9 +501,11 @@ class SongCommandsMixin:
             for prog, tid in tracks.items():
                 if programs and prog not in programs:
                     continue
-                m.delete_notes(tid, m.select_range(tid, a * m.tpb, b * m.tpb))
+                here = [n for n in m.notes(tid) if a * m.tpb <= n.start < b * m.tpb]
+                m.delete_notes(tid, [n.id for n in here if not n.own])
+                own = [(n.start / m.tpb, n.pitch) for n in here if n.own]
                 for n in played:
-                    if n.program == prog and a <= n.start < b:
+                    if n.program == prog and a <= n.start < b and not any(p == n.pitch and abs(t - n.start) < 0.13 for t, p in own):
                         m.add_note(tid, round(n.start * m.tpb), n.pitch, max(1, round(n.dur * m.tpb) - 4), n.vel)
                 for which, by in controls_of.items():
                     if prog in by:
@@ -560,7 +571,7 @@ class SongCommandsMixin:
             stored = self._load_takes()
             if k != now:  # 指名現在這個版本只是說「我喜歡」，不動音符
                 parts = [self._read_part(m, rec, song, j) for j in range(len(song.sections))]
-                parts[i] = self._stored_notes(stored[ids[k]], state)
+                parts[i] = overlay(self._stored_notes(stored[ids[k]], state), self._read_part(m, rec, song, i, own=True))
                 state["chosen"][str(i + 1)] = ids[k]
                 self._put(m, rec, song, parts, [i], set())
             if len(a) > 1:  # 指名要這個版本，才算是喜歡
@@ -716,7 +727,7 @@ class SongCommandsMixin:
 
     def _song_show(self, cmd: ParsedCommand, a: list[str]) -> "CommandResult":
         song, state = self._song()
-        lines = [f"「{song.title}」{self._describe(song)}", f"豐富 {song.complexity * 10:g}，大膽 {song.adventurous * 10:g}"]
+        lines = [f"「{song.title}」：{self._describe(song)}", f"豐富 {song.complexity * 10:g}，大膽 {song.adventurous * 10:g}"]
         for i, s in enumerate(song.sections, 1):
             who = "、".join(INSTRUMENTS[k].name for k in s.players)
             lines.append(f"{i} {s.name}：第 {song.start_bar(i - 1) + 1} 小節起，強度 {s.energy}，{who}；{INSTRUMENTS[s.lead].name}唱旋律；"

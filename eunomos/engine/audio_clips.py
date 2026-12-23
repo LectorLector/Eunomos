@@ -21,6 +21,8 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
+from eunomos.speak import tr
+
 from .midi_edit import EditError
 
 AUDIO_DIR = "audio"
@@ -185,7 +187,7 @@ def crossfade(clips: list[dict[str, Any]], c: dict[str, Any], seconds: float) ->
 def reverse_clip(c: dict[str, Any], project_dir: Path) -> None:
     """倒著播。把來源檔反過來另外存一份，再指到對應的位置。"""
     src = Path(project_dir) / c["file"]
-    back = src.with_name(f"{src.stem}_倒放.wav")
+    back = src.with_name(f"{src.stem}_{tr('倒放')}.wav")
     x, sr = sf.read(str(src), always_2d=True, dtype="float32")
     if not back.exists():
         sf.write(str(back), x[::-1], sr, subtype="FLOAT")

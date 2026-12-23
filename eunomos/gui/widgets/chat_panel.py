@@ -30,6 +30,7 @@ from eunomos.gui.widgets.options_card import OptionsCard
 from eunomos.gui.widgets.segments import SegmentsWidget
 from eunomos.gui.widgets.setup_card import SetupCard
 from eunomos.gui.widgets.terminal_panel import TerminalPanel
+from eunomos.speak import keep
 
 WIDTH = 372
 BUBBLE = 270  # 使用者訊息最寬幾像素
@@ -309,7 +310,7 @@ class ChatPanel(QFrame):
 
     def me(self, text: str) -> None:
         self._top = None
-        w = self._label(text, "ChatMe")
+        w = self._label(keep(text), "ChatMe")
         self._add(w, Qt.AlignmentFlag.AlignRight)
         w.ensurePolished()  # 放進視窗之後才有正確的字型
         w.setFixedWidth(min(BUBBLE, max(w.fontMetrics().horizontalAdvance(s) for s in text.splitlines()) + 36))
@@ -464,7 +465,7 @@ class ChatPanel(QFrame):
     def show_results(self, results: list[Any], undo_steps: int = 0) -> None:
         """把一批指令的結果講給使用者聽。undo_steps 是這一批總共能復原幾步。"""
         flat = [x for r in results for x in (r, *((r.data or {}).get("then") or []))]
-        ran = next(((r.data or {}).get("steps") for r in flat if r.op == "ai"), None)
+        ran = next(((r.data or {}).get("steps") for r in flat if (r.data or {}).get("steps")), None)
         ideas = next(((r.data or {}).get("ideas") for r in reversed(flat) if (r.data or {}).get("ideas")), None)
         moved = next((r for r in reversed(flat) if r.ok and "flow" in (r.data or {})), None)
         if moved is None and any(r.ok and (r.op == "load" or (r.data or {}).get("recipe_path")) for r in flat):
@@ -475,7 +476,7 @@ class ChatPanel(QFrame):
                 continue
             if not r.ok:
                 self.say(r.message, "error")
-            elif r.op == "ai":
+            elif r.op == "ai" or "steps" in d:
                 self.say(d.get("say") or ("" if d.get("then") else "好了。"))
             elif r.op == "run" and any((x.data or {}).get("sections") for x in flat):
                 bad = d.get("sound_problems")
@@ -509,6 +510,9 @@ class ChatPanel(QFrame):
         elif written:
             items.append(("整首再寫一版", "song write\nrun", ""))
             items.append((PLAN, PLAN, ""))
+        retouched = next((d["redo"] for d in ((r.data or {}) for r in reversed(flat)) if d.get("redo")), None)
+        if retouched and retouched["versions"] > 1:
+            items.append(("換一個版本", "song swap\nrun", ""))
         if undo_steps > 0 and (items or ran):
             items.append(("復原", "\n".join(["undo"] * undo_steps + (["run"] if self.session.has_stems else [])), ""))
         if items:

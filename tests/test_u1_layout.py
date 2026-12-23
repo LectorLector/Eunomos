@@ -233,7 +233,8 @@ def test_theme_button_runs_command_layer(win):
     assert ("淺色" if after == "light" else "深色") in win.transport_bar.theme_btn.toolTip()
 
 
-def test_no_clipped_text_at_1280x720(tmp_path):
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_no_clipped_text_at_1280x720(tmp_path, language):
     """U1.7：1280×720 下沒有文字被截斷（子行程用真實字型量；見 tests/_u1_clip_check.py）。"""
     import json
     import os
@@ -245,12 +246,13 @@ def test_no_clipped_text_at_1280x720(tmp_path):
         env.pop("QT_QPA_PLATFORM", None)  # 用原生平台才有真實字型
     env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
     proc = subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("_u1_clip_check.py"))],
+        [sys.executable, str(Path(__file__).with_name("_u1_clip_check.py")), language],
         capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=600,
     )
     line = next((l for l in proc.stdout.splitlines() if l.startswith("RESULT_JSON ")), None)
     assert line, f"檢查腳本沒有輸出結果：\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}"
     res = json.loads(line[len("RESULT_JSON "):])
     assert res["size"] == [1280, 720], f"版面最小尺寸撐大視窗：{res['size']}"
-    for key in ("empty", "dark", "light"):
+    assert res["han"] == [], "英文畫面上還有中文"
+    for key in ("empty", "dark", "light", "roll"):
         assert res[key] == [], f"{key}（平台 {res['platform']}）:\n" + "\n".join(res[key])

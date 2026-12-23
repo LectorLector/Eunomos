@@ -114,6 +114,8 @@ class Talk:
             k = "聲音"
         if re.search(r"\d+ ?/ ?\d+|\d+ ?拍|bpm", x, re.I) and k != "不要":
             k = "速度"
+        if k == "速度" and re.search(r"開始|開頭|最後|結尾", x) and not re.search(r"快|慢|拍|速|\d", x):
+            k = "起伏"
         if k == "客套" and not self.now and len(bare(x)) > 3:  # 第一句話裡有內容的，一個字都不能丟
             k = "題材"
         if k == "不知道" and not LOST.search(x) or k == "叫你決定" and not YOURS.search(x) or k == "客套" and len(bare(x)) > 3:

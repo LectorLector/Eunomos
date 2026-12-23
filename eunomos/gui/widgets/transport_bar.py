@@ -149,6 +149,7 @@ class TransportBarWidget(QFrame):
     tempo_tapped = Signal(float)
     value_clicked = Signal(str)  # tempo／key／timesig
     save_as_clicked = Signal()
+    idea_clicked = Signal()
     rename_clicked = Signal()
     remix_clicked = Signal()
 
@@ -410,6 +411,7 @@ class TransportBarWidget(QFrame):
         self.save_as_btn = item("另存新檔…", "SaveAsBtn", self.save_as_clicked)
         self.rename_btn = item("改歌名…", "RenameBtn", self.rename_clicked)
         self.load_btn = item("打開專案…", "LoadProjectBtn", self.load_clicked)
+        self.open_idea_btn = item("打開想法…", "OpenIdeaBtn", self.idea_clicked)
         self.open_midi_btn = item("打開 MIDI 檔…", "OpenMidiBtn", _Say(self.midi_clicked, True))
         self.add_midi_btn = item("加入 MIDI 檔…", "AddMidiBtn", _Say(self.midi_clicked, False))
         self.import_wav_btn = item("匯入錄音…", "ImportWavBtn", self.import_wav_clicked)

@@ -158,11 +158,16 @@ class EditCommandsMixin:
     def _groups_from_recipe(self, recipe: dict[str, Any]) -> dict[str, list[str]]:
         return {t["id"]: list(t.get("source_tracks") or [t["id"]]) for t in recipe.get("tracks", [])}
 
+    def _read_notes(self, midi: Path, recipe: dict[str, Any]) -> EditModel:
+        m = EditModel.from_midi(midi, self._groups_from_recipe(recipe))
+        m.put_own((recipe.get("ui") or {}).get("own") or {})
+        return m
+
     def _ensure_model(self) -> EditModel:
         if self._edit_model is None:
             if self.midi_path is None or self.recipe is None:
                 raise self._exec_error("還沒有打開任何專案，請先執行 `load <recipe.json 或專案目錄>`")
-            m = EditModel.from_midi(self.midi_path, self._groups_from_recipe(self.recipe))
+            m = self._read_notes(self.midi_path, self.recipe)
             self._edit_model = m
             self._midi_file_hash = m.content_hash()
             self._hash_paths[self._midi_file_hash] = Path(self.midi_path)
@@ -212,6 +217,10 @@ class EditCommandsMixin:
             raise CommandSyntaxError(cmd.line_no, cmd.raw, str(exc)) from exc
         except EditError as exc:
             raise ConsoleExecutionError(str(exc)) from exc
+        if model is not None:
+            own = model.own_places()
+            if own or (candidate.get("ui") or {}).get("own"):
+                candidate.setdefault("ui", {})["own"] = own
         validate_recipe_v1(candidate)
         self._push_undo(recipe, cmd.raw, base)
         self.recipe = candidate
@@ -311,6 +320,8 @@ class EditCommandsMixin:
         a = list(cmd.args[1:])
         if sub in NOTE_TOOLS:
             return self._note_tool(cmd)  # type: ignore[attr-defined]
+        if sub in ("lock", "unlock"):
+            return self._note_lock(cmd, sub == "lock")  # type: ignore[attr-defined]
 
         def run(m: EditModel, rec: dict[str, Any]):
             if sub == "add":
@@ -389,7 +400,20 @@ class EditCommandsMixin:
                 return f"已把 {len(new)} 個音符放進 {a[0]}", {"ids": new}
             raise EditSyntaxError(f"不支援的 note 子指令：`{sub}`（支援 add／del／move／len／vel／copy／import／{'／'.join(NOTE_TOOLS)}）")
 
-        return self._edit_apply(cmd, run)
+        def mine(m: EditModel, rec: dict[str, Any]):
+            msg, data = run(m, rec)
+            if sub in ("add", "move", "len", "vel", "copy", "import"):
+                low = [t.lower() for t in a]
+                rest = a[low.index("to", 1) + 1:] if sub == "copy" else []
+                self._touched(m, rest[1] if len(rest) > 1 else a[0], data["ids"])
+            return msg, data
+
+        return self._edit_apply(cmd, mine)
+
+    def _touched(self, m: EditModel, key: str, ids: list[int]) -> None:
+        """使用者親手改過的音記下來，AI 重寫時會留著。AI 自己改的不算。"""
+        if not getattr(self, "_ai_hands", False):
+            m.own(key, ids)
 
     def _cmd_quantize(self, cmd: ParsedCommand):
         a = list(cmd.args)
@@ -427,6 +451,7 @@ class EditCommandsMixin:
             dur = m.quarters_to_ticks(parse_length_quarters(a[4]))
             vel = self._int(a[5], "力度") if len(a) > 5 else 80
             ids = m.add_chord(a[0], tick, root, a[3].lower(), dur, vel)
+            self._touched(m, a[0], ids)
             return f"已放上和弦 {pitch_name(root)}{a[3]}（{len(ids)} 音，id {' '.join(map(str, ids))}）", {"ids": ids}
 
         return self._edit_apply(cmd, run)
@@ -767,6 +792,7 @@ class EditCommandsMixin:
         rec = copy.deepcopy(self.recipe)
         rec.setdefault("ui", {})["saved_at"] = round(time.time(), 3)  # type: ignore[union-attr]  # 複製資料夾會打亂檔案時間，所以寫在裡面
         write_text(rpath, json.dumps(rec, ensure_ascii=False, indent=2))
+        self.write_song_notes(rpath.parent)  # type: ignore[attr-defined]
         self._mark_saved()
         msg = f"已存檔 `{mp.name}` 與 `{rpath.name}`" if path else f"編輯內容已在 `{mp.name}`，並更新 `{rpath.name}`"
         return CommandResult(op="save", raw=cmd.raw, ok=True, message=msg, data={"midi_path": str(mp), "recipe_path": str(rpath)})
@@ -868,7 +894,7 @@ class EditCommandsMixin:
         validate_recipe_v1(rec)
         meta = json.loads((d / "meta.json").read_text(encoding="utf-8")) if (d / "meta.json").is_file() else {}
         midi = d / rec["midi"]["filename"]
-        model = EditModel.from_midi(midi, self._groups_from_recipe(rec))
+        model = self._read_notes(midi, rec)
         raw = raw or f"autosave restore {d.name}"
         if self.recipe is not None:
             self._push_undo(self.recipe, raw, self._edit_model)

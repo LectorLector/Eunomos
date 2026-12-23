@@ -5,6 +5,8 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QButtonGroup, QFrame, QPushButton, QWidget
 
+from eunomos.speak import english
+
 SHADOW = 6  # 素材圖外圍留給陰影的寬度
 HEIGHT = 32
 
@@ -17,8 +19,10 @@ class SegmentsWidget(QFrame):
         self.setProperty("role", "segments")
         self.group = QButtonGroup(self)
         self.buttons: dict[str, QPushButton] = {}
-        for i, (key, text) in enumerate(items):
-            b = QPushButton(text, self)
+        made = [QPushButton(text, self) for _key, text in items]
+        if english():  # 英文字比較寬
+            width = max(width, *(b.fontMetrics().horizontalAdvance(b.text()) + 24 for b in made))
+        for i, ((key, _text), b) in enumerate(zip(items, made)):
             b.setProperty("role", "segment")
             b.setCheckable(True)
             b.setGeometry(2 + i * width, 2, width + 2 * SHADOW, HEIGHT - 4 + 2 * SHADOW)

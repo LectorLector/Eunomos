@@ -62,6 +62,11 @@ def ramp(m: EditModel, key: str, ids: list[int], first: int, last: int) -> int:
     return change(m, key, ids, lambda n: replace(n, vel=max(1, min(127, round(first + (last - first) * (n.start - a) / max(1, b - a))))))
 
 
+def push(m: EditModel, key: str, ids: list[int], by: int) -> int:
+    """每個音都用力（正）或放輕（負）一點，彼此的輕重不變。"""
+    return change(m, key, ids, lambda n: replace(n, vel=max(1, min(127, n.vel + by))))
+
+
 def humanize(m: EditModel, key: str, ids: list[int], ticks: int, velocity: int, seed: int = 1) -> int:
     rng = random.Random(seed)
 

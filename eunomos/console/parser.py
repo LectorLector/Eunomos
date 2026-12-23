@@ -105,7 +105,7 @@ VALID_OPS = {
 
 # U2 編輯指令的最少參數與用法提示（細部語法由執行器驗證）
 EDIT_USAGE: dict[str, tuple[int, str]] = {
-    "note": (1, "note add|del|move|len|vel|copy … 或 note legato|swing|ramp|humanize|strum|arp|reverse|invert|stretch|snap|split|join <軌> <all|range 起-訖|ids 1,2> …（例：note swing Drums all 1/8 62）"),
+    "note": (1, "note add|del|move|len|vel|copy … 或 note legato|swing|ramp|humanize|strum|arp|reverse|invert|stretch|snap|split|join|push|lock|unlock <軌> <all|range 起-訖|ids 1,2> …（例：note swing Drums all 1/8 62）"),
     "quantize": (2, "quantize <軌> <格> [強度%] [range 小節.拍-小節.拍]（例：quantize Violin 1/16 80%）"),
     "chord": (5, "chord <軌> <位置> <根音> <型態> <長度> [力度]（例：chord Piano 5.1 C3 maj7 1）"),
     "section": (1, "section add|move|rename|del …（例：section add 副歌 17）"),
@@ -130,7 +130,7 @@ EDIT_USAGE: dict[str, tuple[int, str]] = {
     "step": (3, "step set|fill|clear <軌> …（例：step set Drums 1 36 x---x---x---x---）"),
     "rec": (2, "rec arm|punch|input|output|midi|channels|monitor|offset …（例：rec arm Vox）"),
     "take": (2, "take add|use|del|list <軌> …（例：take use Vox 2 9.1 13.1）"),
-    "song": (1, "song start <想要的歌> | talk <你的話> | page [欄位] [內容] | tunes [第幾條] | tune <第幾條> | arrange | back | want <欄位> <值> | new <想要的歌> | mine <你的畫面> | pick <1-3> | write [段|rest|changed] [樂器…] | take <段> [版本] | set … | add|remove <樂器> [段] | move <半音> | show"),
+    "song": (1, "song start <想要的歌> | talk <你的話> | page [欄位] [內容] | tunes [第幾條] | tune <第幾條> | arrange | back | want <欄位> <值> | new <想要的歌> | mine <你的畫面> | pick <1-3> | write [段|rest|changed] [樂器…] | take <段> [版本] | redo <軌|all> <小節-小節|ids 1,2> [busier|simpler|bolder|climb|sink] | swap [版本] | ask <軌|all> <小節-小節|ids 1,2> <你的話> | keep [名字] | kept | open <名字> | set … | add|remove <樂器> [段] | move <半音> | show"),
     "hum": (1, "hum <錄音檔> | notes C4:1 -:0.5 … | played C4@0-0.48 … | key A minor | bpm 90 | beats 3 | step 1/16 | start 4 | move -3 | tune [想要的歌] | song [想要的歌] | mine <你的畫面> | place <軌> <小節>"),
     "ai": (1, "ai <一句話>（例：ai 副歌再熱鬧一點）"),
     "ctrl": (3, "ctrl set <軌> <控制器> <位置> <值> | line <軌> <控制器> <起點> <值> <終點> <值> | clear <軌> <控制器> [起-訖]（控制器：expr mod pedal bend volume pan）"),

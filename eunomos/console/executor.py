@@ -12,13 +12,16 @@ import re
 import shutil
 import subprocess
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import soundfile as sf
 
+from eunomos import speak
+from eunomos.ai.idea import LanguageModelError
+from eunomos.ai.runtime import ModelError
 from eunomos.assets.licenses import LicenseRegistry
 from .audio_commands import AudioCommandsMixin
 from .flow_commands import FlowCommandsMixin
@@ -26,6 +29,7 @@ from .mix_commands import MixCommandsMixin
 from .pattern_commands import PatternCommandsMixin
 from .project_commands import ProjectCommandsMixin
 from .record_commands import RecordCommandsMixin
+from .retouch_commands import RetouchCommandsMixin
 from .song_commands import SongCommandsMixin
 from .tool_commands import ToolCommandsMixin
 from eunomos.engine import audio_clips as ac
@@ -60,7 +64,7 @@ class CommandResult:
 
 
 class ConsoleSession(EditCommandsMixin, MixCommandsMixin, AudioCommandsMixin, ProjectCommandsMixin, PatternCommandsMixin,
-                     RecordCommandsMixin, FlowCommandsMixin, SongCommandsMixin, ToolCommandsMixin):
+                     RecordCommandsMixin, FlowCommandsMixin, SongCommandsMixin, RetouchCommandsMixin, ToolCommandsMixin):
     """維護單一專案工作階段（recipe、歷史、分軌快取與版本資料夾）。"""
 
     def __init__(
@@ -195,7 +199,52 @@ class ConsoleSession(EditCommandsMixin, MixCommandsMixin, AudioCommandsMixin, Pr
         handler = getattr(self, f"_cmd_{cmd.op}", None)
         if handler is None:
             raise CommandSyntaxError(cmd.line_no, cmd.raw, f"未實作指令 `{cmd.op}`")
-        return handler(cmd)
+        if not speak.english():
+            return handler(cmd)
+        result = handler(self._heard(cmd))
+        self._explained(result)
+        return result
+
+    # ---------- 用英文 ----------
+    def _heard(self, cmd: ParsedCommand) -> ParsedCommand:
+        """使用者用英文說的話，先變成中文，後面每一步照原本的方式聽。"""
+        a = list(cmd.args)
+        verb = a[0].lower() if a else ""
+        at = -1
+        if cmd.op == "ai":
+            at = 0
+        elif cmd.op == "song" and verb in ("start", "talk", "say", "mine", "new"):
+            at = 1
+        elif cmd.op == "song" and verb == "page" and len(a) > 1:
+            a[1], at = speak.back(a[1]), 2
+        elif cmd.op == "song" and verb == "ask":
+            at = 4 if len(a) > 2 and a[2].lower() == "ids" else 3
+        elif cmd.op == "hum" and verb in ("tune", "song", "mine"):
+            at = 1
+        elif cmd.op == "tone" and len(a) > 1:
+            a[1] = speak.back(a[1])
+        said = " ".join(a[at:]) if 0 <= at < len(a) else ""
+        if re.search(r"[A-Za-z]{2}", said):
+            a[at:] = [speak.hear(self.runtime.language(), said)]
+        return replace(cmd, args=tuple(a))
+
+    def _explained(self, r: CommandResult) -> None:
+        """模型用中文想出來的字：問題、歌名、段落名，也要有英文。"""
+        if r.op not in ("song", "ai", "hum"):
+            return
+        d = r.data or {}
+        plan = self.song
+        texts = [r.message, str(d.get("ask") or ""), str(d.get("say") or ""), *([plan.title, *(s.name for s in plan.sections)] if plan else [])]
+        for x in d.get("ideas") or []:
+            texts += [str(v) for v in x.values() if isinstance(v, str)] if isinstance(x, dict) else []
+        self._in_english(texts)
+
+    def _in_english(self, texts: list[str]) -> None:
+        if speak.english() and any(speak.unknown(t) for t in texts):
+            try:
+                speak.explain(self.runtime.language(), texts)
+            except (ModelError, LanguageModelError):  # 翻不出來就先看中文，歌還是做好了
+                pass
 
     # ---------- load ----------
     def _cmd_load(self, cmd: ParsedCommand) -> CommandResult:
@@ -658,14 +707,14 @@ class ConsoleSession(EditCommandsMixin, MixCommandsMixin, AudioCommandsMixin, Pr
         wav_path: Path | None = None
         mp3_path: Path | None = None
         if write_wav:
-            wav_path = vdir / f"{name}_母帶.wav"
+            wav_path = vdir / f"{name}_{speak.tr('母帶')}.wav"
             sf.write(str(wav_path), mastered.T, sr, subtype=mcfg["exports"].get("wav_subtype", "PCM_24"))
             if run_ffmpeg_ebur128 and shutil.which(str(self.ffmpeg)):  # 只是再量一次，沒有 FFmpeg 也能輸出 WAV
                 master_info["wav_ebur128"] = ebur128(wav_path, ffmpeg=self.ffmpeg)
 
         flac_path: Path | None = None
         if write_flac:
-            flac_path = vdir / f"{name}_母帶.flac"
+            flac_path = vdir / f"{name}_{speak.tr('母帶')}.flac"
             sf.write(str(flac_path), mastered.T, sr, subtype="PCM_24")
 
         if mp3_bitrate is not None:
@@ -675,7 +724,7 @@ class ConsoleSession(EditCommandsMixin, MixCommandsMixin, AudioCommandsMixin, Pr
                 tmp_wav = vdir / "_tmp_review.wav"
                 sf.write(str(tmp_wav), mastered.T, sr, subtype="PCM_24")
                 src_wav = tmp_wav
-            suffix = "試聽" if mp3_bitrate == "160k" else "母帶試聽"
+            suffix = speak.tr("試聽" if mp3_bitrate == "160k" else "母帶試聽")
             mp3_path = vdir / f"{name}_{suffix}.mp3"
             subprocess.run(
                 [
@@ -711,7 +760,7 @@ class ConsoleSession(EditCommandsMixin, MixCommandsMixin, AudioCommandsMixin, Pr
             sec_report = measure_sections(mastered, sr, bt, recipe["sections"])
 
         # 量測和當時的設定放在「細節」裡，外面只留聲音檔
-        notes = vdir / "細節"
+        notes = vdir / speak.tr("細節")
         notes.mkdir(exist_ok=True)
         (notes / "recipe.json").write_text(json.dumps(recipe, ensure_ascii=False, indent=2), encoding="utf-8")
         render_log = {

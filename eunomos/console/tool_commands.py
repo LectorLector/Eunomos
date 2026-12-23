@@ -33,7 +33,7 @@ NOTE_TOOLS: dict[str, tuple[str, int, int]] = {
     "legato": ("[重疊拍數]", 0, 1), "swing": ("<格> <50～80>", 2, 2), "ramp": ("<起始力度> <結束力度>", 2, 2),
     "humanize": ("[時間 ms=12] [力度=8]", 0, 2), "strum": ("[毫秒=25，負的從高到低]", 0, 1),
     "arp": ("<格> [up|down|updown|played]", 1, 2), "reverse": ("", 0, 0), "invert": ("", 0, 0), "stretch": ("<倍率>", 1, 1),
-    "snap": ("[根音 音階]", 0, 2), "accent": ("[-5～5]", 0, 1), "breathe": ("[拍數=0.5]", 0, 1), "gate": ("<百分比>", 1, 1), "split": ("<位置>", 1, 1), "join": ("", 0, 0),
+    "snap": ("[根音 音階]", 0, 2), "accent": ("[-5～5]", 0, 1), "breathe": ("[拍數=0.5]", 0, 1), "gate": ("<百分比>", 1, 1), "split": ("<位置>", 1, 1), "join": ("", 0, 0), "push": ("<加減多少力度>", 1, 1),
 }
 EXPORT_FORMATS = ("wav", "mp3", "flac")
 BITS = {"16": "PCM_16", "24": "PCM_24", "32": "FLOAT"}
@@ -109,6 +109,8 @@ class ToolCommandsMixin:
             elif sub == "breathe":
                 k = note_tools.breathe(m, key, ids, m.quarters_to_ticks(Fraction(p[0]) if p else Fraction(1, 2)))
                 return f"`{key}` 加了 {k} 個換氣" if k else f"`{key}` 本來就有換氣的地方", {"ids": ids, "count": k}
+            elif sub == "push":
+                note_tools.push(m, key, ids, int(_number(p[0], "力度")))
             elif sub == "gate":
                 note_tools.gate(m, key, ids, _number(p[0].rstrip("%"), "長度"))
             elif sub == "stretch":
@@ -129,7 +131,22 @@ class ToolCommandsMixin:
             else:
                 n = note_tools.join(m, key, ids)
             out = n if isinstance(n, list) else [i for i in ids if any(x.id == i for x in m.notes(key))]
+            if a[1].lower() == "ids":  # 整軌、整段一起處理的不算親手改的
+                self._touched(m, key, out)  # type: ignore[attr-defined]
             return f"{NOTE_TOOL_NAMES[sub]}：{len(ids)} 個音符", {"ids": out}
+
+        return self._edit_apply(cmd, run)  # type: ignore[attr-defined]
+
+    def _note_lock(self, cmd: ParsedCommand, on: bool):
+        """note lock|unlock <軌> <all|range|ids>：鎖住的音，AI 重寫時不動。"""
+        a = list(cmd.args[1:])
+
+        def run(m: EditModel, rec: dict[str, Any]):
+            self._need(a, 2, 3, f"note {cmd.args[0]} <軌> <all|range 起-訖|ids 1,2,3>")  # type: ignore[attr-defined]
+            key = m.resolve_key(a[0])
+            ids, _ = self._selection(m, key, a[1:])
+            m.own(key, ids, on)
+            return f"{'鎖住' if on else '解開'} {len(ids)} 個音符" + ("，AI 重寫時會留著" if on else ""), {"ids": ids}
 
         return self._edit_apply(cmd, run)  # type: ignore[attr-defined]
 
@@ -576,4 +593,4 @@ class ToolCommandsMixin:
 
 
 NOTE_TOOL_NAMES = {"legato": "連奏", "swing": "搖擺", "ramp": "力度漸變", "humanize": "擬人", "strum": "刷弦", "arp": "琶音",
-                   "reverse": "倒著彈", "invert": "上下顛倒", "stretch": "伸縮", "snap": "對齊音階", "split": "切開", "join": "接起來", "accent": "輕重", "breathe": "換氣", "gate": "長短"}
+                   "reverse": "倒著彈", "invert": "上下顛倒", "stretch": "伸縮", "snap": "對齊音階", "split": "切開", "join": "接起來", "accent": "輕重", "breathe": "換氣", "gate": "長短", "push": "力度"}

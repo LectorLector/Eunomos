@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollBar,
     QSlider,
@@ -139,6 +140,12 @@ _STEP_KEYS = {getattr(Qt.Key, f"Key_{ch}"): off for off, ch in enumerate("ZSXDCV
 _STEP_KEYS.update({getattr(Qt.Key, f"Key_{ch}"): off + 12 for off, ch in enumerate("Q2W3ER5T6Y7U")})
 
 
+def section_spans(session: Any) -> list[tuple[str, int, int]]:
+    """每一段（名稱, 第幾小節, 到第幾小節）。"""
+    secs = sorted(session.sections, key=lambda s: int(s["bar_start"]))
+    return [(str(s["name"]), int(s["bar_start"]), int(s["bar_end"])) for s in secs]
+
+
 def midi_input_names() -> tuple[list[str], str]:
     """(MIDI 輸入埠名稱, 不能用時的原因)。"""
     names = midi_in.input_names()
@@ -155,11 +162,13 @@ class _PianoRollCanvas(QWidget):
     zoom_changed = Signal(float)
     heard = Signal(int, int)  # 音高、力度；力度 0 是放開
     tool_wanted = Signal(str)  # 用鍵盤換工具
+    bars_picked = Signal()  # 在小節尺上選了幾小節，或取消
 
     KEY_W = 58
     RULER_H = 26
     VEL_H = 72
     EDGE_PX = 8
+    MARGIN = 28  # 單獨看一段時，兩邊留一點空
 
     def __init__(self, theme_manager: ThemeManager | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -184,6 +193,9 @@ class _PianoRollCanvas(QWidget):
         self._ghost_on = False
         self._scale_pcs: frozenset[int] | None = None
         self._loop_ticks: tuple[int, int] | None = None
+        self._span: tuple[int, int] | None = None  # 只編輯這一段；外面的看得到、動不到
+        self._picked: tuple[int, int] | None = None  # 在小節尺上選的幾小節
+        self._own: frozenset[int] = frozenset()  # AI 重寫時會留著的音
 
         # 檢視
         self._ppb = 80.0
@@ -404,6 +416,56 @@ class _PianoRollCanvas(QWidget):
     def note_count(self) -> int:
         return len(self._notes)
 
+    # ───────────────────────── 單獨一段、選幾小節 ─────────────────────────
+    def set_span(self, span: tuple[int, int] | None) -> None:
+        """只編輯這一段（tick）；None 是整首。畫面盡量縮放到看得到整段。"""
+        if span == self._span:
+            return
+        self._span = span
+        self._picked = None
+        self._sel = {i for i in self._sel if self._inside(self._by_id[i])}
+        if span is not None:
+            beats = max(1.0, (span[1] - span[0]) / self._tpb)
+            self._ppb = max(24.0, min(200.0, (self._grid_w() - 2 * self.MARGIN) / beats))
+            self._sx = span[0] * self._ppt - self.MARGIN
+            here = sorted(n[_N_PITCH] for n in self._notes if self._inside(n))
+            if here:
+                self._sy = (127 - here[len(here) // 2]) * self._row_h - self._grid_h() / 2
+            self.zoom_changed.emit(self._ppb)
+        self._clamp_scroll()
+        self.view_changed.emit()
+        self.selection_changed.emit()
+        self.bars_picked.emit()
+        self.update()
+
+    def move_span(self, span: tuple[int, int] | None) -> None:
+        """同一段的位置變了（前面加減過小節），畫面不跳。"""
+        self._span = span
+        self._clamp_scroll()
+
+    def pick_bars(self, span: tuple[int, int] | None) -> None:
+        if span != self._picked:
+            self._picked = span
+            self.bars_picked.emit()
+            self.update()
+
+    def picked_bars(self) -> tuple[int, int] | None:
+        return self._picked
+
+    def set_own(self, ids: frozenset[int]) -> None:
+        self._own = ids
+        self.update()
+
+    def _inside(self, n: tuple[int, int, int, int, int]) -> bool:
+        return self._span is None or self._span[0] <= n[_N_START] < self._span[1]
+
+    def _open_at(self, tick: float) -> bool:
+        return self._span is None or self._span[0] <= tick < self._span[1]
+
+    def _everything(self) -> str:
+        """沒有選音符時，工具用在哪裡：整軌，或打開的這一段。"""
+        return "all" if self._span is None else f"range {self._fmt_pos(self._span[0])}-{self._fmt_pos(self._span[1])}"
+
     def center_on_notes(self) -> None:
         if self._notes:
             ps = sorted(n[_N_PITCH] for n in self._notes)
@@ -435,8 +497,15 @@ class _PianoRollCanvas(QWidget):
         return 128.0 * self._row_h
 
     def _clamp_scroll(self) -> None:
-        self._sx = max(0.0, min(self._sx, max(0.0, self.content_width() - self._grid_w())))
+        low, high = self.scroll_limits()
+        self._sx = max(low, min(self._sx, high))
         self._sy = max(0.0, min(self._sy, max(0.0, self.content_height() - self._grid_h())))
+
+    def scroll_limits(self) -> tuple[float, float]:
+        if self._span is None:
+            return 0.0, max(0.0, self.content_width() - self._grid_w())
+        low = self._span[0] * self._ppt - self.MARGIN
+        return low, max(low, self._span[1] * self._ppt + self.MARGIN - self._grid_w())
 
     def scroll_pos(self) -> tuple[float, float]:
         return self._sx, self._sy
@@ -627,6 +696,12 @@ class _PianoRollCanvas(QWidget):
             p.fillRect(x0, y, w, nh, edge)
             if w > 2 and nh > 2:
                 p.fillRect(x0 + 1, y + 1, w - 2, nh - 2, vcols[n[3]])
+        if self._own:  # 自己改過的音：左邊有一條亮線
+            mark = QColor(c_acc)
+            for i in range(lo, hi):
+                n = notes[i]
+                if n[4] in self._own and n[1] >= t0 and n[4] not in pv:
+                    p.fillRect(int(gx0 + n[0] * ppt - sx), int(gy0 + (127 - n[2]) * rh - sy) + 1, 3, nh, mark)
         if sel_draw or pv or self._new_rect is not None:
             full = vcols[127]
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -648,6 +723,12 @@ class _PianoRollCanvas(QWidget):
             p.setPen(QPen(c_acc, 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(rb.adjusted(0, 0, -1, -1))
+        if self._picked is not None:
+            x0, x1 = max(gx0, int(self._tick_to_x(self._picked[0]))), min(W, int(self._tick_to_x(self._picked[1])))
+            tint = QColor(c_acc)
+            tint.setAlpha(26)
+            p.fillRect(x0, gy0, max(0, x1 - x0), gy1 - gy0, tint)
+        self._shade(p, gx0, W, gy0, gy1, c_bg)
         p.setClipping(False)
 
         # ── 力度欄 ──
@@ -671,6 +752,7 @@ class _PianoRollCanvas(QWidget):
             bh = max(2, int(vh * v / 127.0))
             col = c_acc if (nid in sel or (pv and nid in pv)) else vcols[v]
             p.fillRect(x0, vb - bh, 3, bh, col)
+        self._shade(p, gx0, W, gy1, H, c_vel_bg)
         p.setClipping(False)
         p.fillRect(gx0, gy1, gw, 1, c_bar)
 
@@ -705,6 +787,11 @@ class _PianoRollCanvas(QWidget):
             lx1 = int(self._tick_to_x(self._loop_ticks[1]))
             p.fillRect(max(gx0, lx0), 0, max(0, min(W, lx1) - max(gx0, lx0)), gy0 - 1, c_tint)
         p.setClipRect(gx0, 0, gw, gy0)
+        if self._picked is not None:
+            tint = QColor(c_acc)
+            tint.setAlpha(90)
+            x0 = int(self._tick_to_x(self._picked[0]))
+            p.fillRect(x0, 0, int(self._tick_to_x(self._picked[1])) - x0, gy0 - 1, tint)
         p.setPen(c_txt)
         for x, kind in lines:
             if kind == 2:
@@ -739,6 +826,18 @@ class _PianoRollCanvas(QWidget):
         if gx0 <= px < W:
             p.fillRect(px, 0, 1, H, c_acc)
         p.end()
+
+    def _shade(self, p: QPainter, x0: int, x1: int, y0: int, y1: int, colour: QColor) -> None:
+        """單獨看一段時，把外面蓋淡。"""
+        if self._span is None:
+            return
+        veil = QColor(colour)
+        veil.setAlpha(170)
+        a, b = int(self._tick_to_x(self._span[0])), int(self._tick_to_x(self._span[1]))
+        if a > x0:
+            p.fillRect(x0, y0, a - x0, y1 - y0, veil)
+        if b < x1:
+            p.fillRect(max(x0, b), y0, x1 - max(x0, b), y1 - y0, veil)
 
     def _vertical_lines(self, t0: float, t1: float) -> list[tuple[int, int]]:
         """可見範圍內的垂直線：[(x, 種類)]，種類 2=小節 1=拍 0=吸附格。"""
@@ -776,7 +875,7 @@ class _PianoRollCanvas(QWidget):
         hi = bisect_right(self._starts, t + slack)
         for i in range(hi - 1, lo - 1, -1):
             n = self._notes[i]
-            if n[_N_PITCH] != pitch:
+            if n[_N_PITCH] != pitch or not self._inside(n):
                 continue
             x0 = self._tick_to_x(n[_N_START])
             x1 = max(x0 + 3, self._tick_to_x(n[_N_END]))
@@ -797,7 +896,7 @@ class _PianoRollCanvas(QWidget):
         best, bd = None, 1e9
         for i in range(lo, hi):
             n = self._notes[i]
-            if abs(self._tick_to_x(n[_N_START]) + 1.5 - x) > 4.5:
+            if abs(self._tick_to_x(n[_N_START]) + 1.5 - x) > 4.5 or not self._inside(n):
                 continue
             d = abs(n[_N_VEL] - target)
             if d < bd:
@@ -871,7 +970,8 @@ class _PianoRollCanvas(QWidget):
     def cmd_quantize(self, strength: int = 100, selection_only: bool = False) -> None:
         base = f"quantize {self.track_key} {self._grid_txt}" + (f" {strength}%" if strength < 100 else "")
         if not selection_only:
-            self._run(base)
+            where = self._everything()
+            self._run(base if where == "all" else f"{base} {where}")
             return
         sel = sorted((n for n in self._notes if n[_N_ID] in self._sel), key=lambda n: n[_N_START])
         if not sel:
@@ -895,15 +995,15 @@ class _PianoRollCanvas(QWidget):
         self._run("\n".join(lines))
 
     def cmd_tool(self, tool: str, tail: str = "") -> None:
-        """對選取的音符用一個工具；沒有選取就是整軌。"""
+        """對選取的音符用一個工具；沒有選取就是整軌，或打開的這一段。"""
         ids = self.selected_ids()
-        who = f"ids {','.join(map(str, ids))}" if ids else "all"
+        who = f"ids {','.join(map(str, ids))}" if ids else self._everything()
         fresh = self._ids_from(self._run(f"note {tool} {_q(self.track_key)} {who} {tail}".strip()))
         if ids and fresh:
             self.set_selection(fresh)
 
     def select_all(self) -> None:
-        self.set_selection(self._by_id.keys())
+        self.set_selection(i for i, n in self._by_id.items() if self._inside(n))
 
     def delete_selection(self) -> None:
         self.cmd_delete(self.selected_ids())
@@ -1011,6 +1111,10 @@ class _PianoRollCanvas(QWidget):
             return
         # 小節尺：定位
         if y < self.RULER_H and x >= self.KEY_W:
+            if shift and self._can_edit():  # 按住 Shift 在小節尺上拖：選幾小節
+                self._drag = {"mode": "bars", "tick": self._x_to_tick(x)}
+                self._pick_to(self._x_to_tick(x))
+                return
             self._drag = {"mode": "seek"}
             self._seek_to(x)
             return
@@ -1044,6 +1148,10 @@ class _PianoRollCanvas(QWidget):
             return
         hit = self._hit_note(x, y)
         t_raw = self._x_to_tick(x)
+        self.pick_bars(None)
+        if hit is None and self._tool != "select" and not self._open_at(t_raw):
+            self.hover_text.emit("這裡是別段，左上角選「整首」就能改")
+            return
         if self._tool == "chord" and hit is None:
             ids = self.cmd_chord(self._snap(t_raw, floor=True), self._y_to_pitch(y))
             self._ring(self._y_to_pitch(y), short=True)
@@ -1097,6 +1205,15 @@ class _PianoRollCanvas(QWidget):
             self._rubber = QRect(int(x), int(y), 0, 0)
             self.update()
 
+    def _pick_to(self, tick: float) -> None:
+        """從按下的地方到 tick，選起整個小節。"""
+        a, b = sorted((self._drag["tick"], tick)) if self._drag else (tick, tick)
+        if self._span is not None:
+            a, b = (max(self._span[0], min(self._span[1] - 1, t)) for t in (a, b))
+        i, j = (max(0, bisect_right(self._bar_ticks, max(0, t)) - 1) for t in (a, b))
+        self.set_selection(set())
+        self.pick_bars((self._bars[i][0], self._bars[j][0] + self._bars[j][2]))
+
     def _seek_to(self, x: float) -> None:
         t = max(0.0, self._x_to_tick(x))
         self._playhead_tick = t
@@ -1138,6 +1255,8 @@ class _PianoRollCanvas(QWidget):
                 self._ring(self._y_to_pitch(y))
         elif mode == "seek":
             self._seek_to(max(self.KEY_W, x))
+        elif mode == "bars":
+            self._pick_to(self._x_to_tick(max(self.KEY_W, x)))
         elif mode == "vel":
             self._update_vel_drag(y)
         elif mode == "lane":
@@ -1204,7 +1323,7 @@ class _PianoRollCanvas(QWidget):
         out = set()
         for i in range(lo, hi):
             n = self._notes[i]
-            if n[_N_END] >= t0 and p_lo <= n[_N_PITCH] <= p_hi:
+            if n[_N_END] >= t0 and p_lo <= n[_N_PITCH] <= p_hi and self._inside(n):
                 out.add(n[_N_ID])
         return out
 
@@ -1277,6 +1396,7 @@ class _PianoRollCanvas(QWidget):
                 self._lane_line = None
             else:
                 self.set_selection(set())
+                self.pick_bars(None)
             self.update()
         elif k in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             self.nudge_selection(0, (12 if shift else 1) * (1 if k == Qt.Key.Key_Up else -1))
@@ -1321,7 +1441,7 @@ SCALE_NAMES = {**MODE_NAMES, "ionian": "伊奧尼安", "aeolian": "艾奧利安"
 
 HINTS = {
     "draw": "在空白處點一下就加音符，按住往右拖可以拉長。拖音符是移動，拖右邊緣改長短，按右鍵刪除，Ctrl+Z 復原。",
-    "select": "拖出一個框可以選很多音符，按住 Shift 可以加選。選好後一起拖動，按 Delete 刪除，Ctrl+C、Ctrl+V 複製貼上。",
+    "select": "拖出一個框可以選很多音符，按住 Shift 可以加選。選好後一起拖動，按 Delete 刪除，Ctrl+C、Ctrl+V 複製貼上。在最上面的小節數字按住 Shift 拖，可以選幾小節。",
     "chord": "先在「和弦」選一種，再點空白處，就以那個音當根音放上整個和弦。",
     "step": "用電腦鍵盤的 Z 到 M、Q 到 U 輸入音符，每按一次往前一格。按 - 和 = 換八度，左右鍵移動位置。",
 }
@@ -1333,6 +1453,8 @@ class PianoRollWidget(QFrame):
     seek_requested = Signal(float)
     step_view_requested = Signal()
     heard = Signal(int, int)  # 點到的音，要不要彈出來由主視窗決定
+    asked = Signal(str, str)  # 請 AI 改：指令、使用者說的話
+    section_opened = Signal(int)  # 打開第幾段（0 起算），-1 是整首
 
     def __init__(
         self,
@@ -1350,6 +1472,8 @@ class PianoRollWidget(QFrame):
         self._track = ""
         self._cb: Callable[[str, str], None] | None = None
         self._syncing = False
+        self._section = -1
+        self._busy = False
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
@@ -1366,6 +1490,14 @@ class PianoRollWidget(QFrame):
         self.seq_btn.setToolTip("換成一格一格的鼓格")
         self.seq_btn.clicked.connect(lambda _=False: self.step_view_requested.emit())
         self.seq_btn.setVisible(False)
+
+        self.where_combo = QComboBox()
+        self.where_combo.setObjectName("PianoRollWhereCombo")
+        self.where_combo.setToolTip("選一段就只看、只改那一段，其他段落會變淡，也不會被動到")
+        self.where_combo.activated.connect(lambda i: self.open_section(i - 1))
+        self.loop_check = QCheckBox("只循環這一段")
+        self.loop_check.setObjectName("PianoRollLoopCheck")
+        self.loop_check.clicked.connect(self._on_loop)
 
         self._tool_group = QButtonGroup(self)
         self._tool_group.setExclusive(True)
@@ -1463,6 +1595,8 @@ class PianoRollWidget(QFrame):
         head = QHBoxLayout()
         head.setSpacing(8)
         head.addWidget(self.title_label)
+        head.addWidget(self.where_combo)
+        head.addWidget(self.loop_check)
         head.addWidget(self.meta_label)
         head.addWidget(self.seq_btn)
         head.addStretch(1)
@@ -1491,6 +1625,8 @@ class PianoRollWidget(QFrame):
         self.hint_label.setObjectName("SectionHint")
         self.hint_label.setWordWrap(True)
         lay.addWidget(self.hint_label)
+        self.ask_box = self._ask_row()
+        lay.addWidget(self.ask_box)
 
         # ── 畫布＋捲軸 ──
         self.canvas = _PianoRollCanvas(theme_manager=self._theme)
@@ -1509,6 +1645,8 @@ class PianoRollWidget(QFrame):
         self.canvas.seek_requested.connect(self.seek_requested.emit)
         self.canvas.view_changed.connect(self._sync_bars)
         self.canvas.selection_changed.connect(self._update_meta)
+        self.canvas.selection_changed.connect(self._sync_ask)
+        self.canvas.bars_picked.connect(self._sync_ask)
         self.canvas.hover_text.connect(self.info_label.setText)
         self.canvas.heard.connect(lambda p, v: self.heard.emit(p, v) if self.sound_check.isChecked() or not v else None)
         self.canvas.zoom_changed.connect(self._on_canvas_zoom)
@@ -1536,6 +1674,137 @@ class PianoRollWidget(QFrame):
 
         if session is not None:
             self.bind_session(session)
+
+    # ── 請 AI 改選到的地方 ──
+    def _ask_row(self) -> QWidget:
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.scope_label = QLabel("")
+        self.scope_label.setObjectName("SectionHint")
+        self.ask_edit = QLineEdit()
+        self.ask_edit.setObjectName("PianoRollAskEdit")
+        self.ask_edit.setPlaceholderText("請 Eunomos 改這裡，例如：往上走、簡單一點、最後輕下來")
+        self.ask_edit.setMaxLength(200)
+        self.ask_edit.returnPressed.connect(self._ask)
+
+        def button(text: str, tip: str, fn: Callable[[], None]) -> QPushButton:
+            b = QPushButton(text)
+            b.setProperty("role", "compact")
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False: fn())
+            return b
+
+        self.ask_btn = button("照這句話改", "只改選到的地方，前後的音都不動", self._ask)
+        self.redo_btn = button("重寫這裡", "選到的地方換一批新的音，接著前後的音樂寫", self._redo)
+        self.swap_btn = button("換一個版本", "剛才重寫的地方，換成同時寫好的另一個版本", lambda: self.asked.emit("song swap\nrun", ""))
+        self.band_check = QCheckBox("每一軌一起")
+        self.band_check.setToolTip("同樣的小節，每一件樂器都改")
+        self.band_check.toggled.connect(lambda _on: self._sync_ask())
+        self.lock_btn = button("鎖住", "鎖住的音，AI 重寫時不會動。親手改過的音會自動鎖住，左邊有一條亮線", self._lock)
+        row.addWidget(self.scope_label)
+        row.addWidget(self.ask_edit, 1)
+        for w in (self.ask_btn, self.redo_btn, self.swap_btn, self.band_check, self.lock_btn):
+            row.addWidget(w)
+        return box
+
+    def scope(self) -> str:
+        """現在選到哪裡，寫成指令用的樣子；沒有選就是空的。"""
+        c = self.canvas
+        ids = c.selected_ids()
+        if ids and not self.band_check.isChecked():
+            return f"ids {','.join(map(str, ids))}"
+        if ids:
+            here = [c._by_id[i] for i in ids]
+            a, b = min(n[_N_START] for n in here), max(n[_N_END] for n in here)
+            i, j = (max(0, bisect_right(c._bar_ticks, t) - 1) for t in (a, max(a, b - 1)))
+            return f"{c._bars[i][1]}-{c._bars[j][1]}"
+        span = c.picked_bars() or c._span
+        if span is None:
+            return ""
+        i, j = (max(0, bisect_right(c._bar_ticks, t) - 1) for t in (span[0], span[1] - 1))
+        return f"{c._bars[i][1]}-{c._bars[j][1]}"
+
+    def _sync_ask(self) -> None:
+        where, ids = self.scope(), self.canvas.selected_ids()
+        if where.startswith("ids"):
+            text = f"選了 {len(ids)} 個音"
+        elif where:
+            a, b = where.split("-")
+            text = f"第 {a} 小節" if a == b else f"第 {a}～{b} 小節"
+        else:
+            text = "先選幾個音，或選一段"
+        self.scope_label.setText(text)
+        ready = bool(where) and not self._busy and self._session is not None
+        for w in (self.ask_btn, self.redo_btn):
+            w.setEnabled(ready)
+        self.lock_btn.setEnabled(ready and not self.band_check.isChecked())
+        own = self.canvas._own
+        self.lock_btn.setText("解開" if ids and set(ids) <= own else "鎖住")
+        many = self._session.redo_versions if self._session is not None else (0, 0)
+        self.swap_btn.setVisible(many[1] > 1)
+        self.swap_btn.setText(f"換一個版本（{many[0]}/{many[1]}）")
+        self.swap_btn.setEnabled(not self._busy)
+
+    def _who(self) -> str:
+        return "all" if self.band_check.isChecked() else _q(self._track)
+
+    def _ask(self) -> None:
+        said = self.ask_edit.text().replace('"', "").strip()
+        if not said:
+            self.ask_edit.setFocus()
+        elif self.ask_btn.isEnabled():
+            self.ask_edit.clear()
+            self.asked.emit(f'song ask {self._who()} {self.scope()} "{said}"\nrun', said)
+
+    def _redo(self) -> None:
+        self.asked.emit(f"song redo {self._who()} {self.scope()}\nrun", "")
+
+    def _lock(self) -> None:
+        ids = self.canvas.selected_ids()
+        verb = "unlock" if ids and set(ids) <= self.canvas._own else "lock"
+        span = self.canvas.picked_bars() or self.canvas._span
+        where = f"ids {','.join(map(str, ids))}" if ids else f"range {self.canvas._fmt_pos(span[0])}-{self.canvas._fmt_pos(span[1])}"  # type: ignore[index]
+        self._exec(f"note {verb} {_q(self._track)} {where}")
+
+    def set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        self.ask_edit.setEnabled(not busy)
+        self._sync_ask()
+
+    # ── 單獨打開一段 ──
+    def open_section(self, index: int) -> None:
+        """只看、只改第幾段（0 起算）；-1 是整首。"""
+        spans = section_spans(self._session) if self._session is not None else []
+        self._section = index if 0 <= index < len(spans) else -1
+        self._sync_sections()
+        m = self._session.edit_model if self._session is not None else None
+        if self._section < 0 or m is None:
+            self.canvas.set_span(None)
+        else:
+            _, a, b = spans[self._section]
+            self.canvas.set_span((m.bar_to_tick(a), m.bar_to_tick(b + 1)))
+        self.section_opened.emit(self._section)
+
+    def _sync_sections(self) -> None:
+        s = self._session
+        spans = section_spans(s) if s is not None else []
+        self._section = min(self._section, len(spans) - 1)
+        self.where_combo.blockSignals(True)
+        self.where_combo.clear()
+        self.where_combo.addItem("整首")
+        for name, a, b in spans:
+            self.where_combo.addItem(f"{name}（第 {a}～{b} 小節）")
+        self.where_combo.setCurrentIndex(self._section + 1)
+        self.where_combo.blockSignals(False)
+        self.where_combo.setVisible(bool(spans))
+        self.loop_check.setVisible(self._section >= 0)
+        self.loop_check.setChecked(self._section >= 0 and s.loop_range == spans[self._section][1:])
+
+    def _on_loop(self, on: bool) -> None:
+        _, a, b = section_spans(self._session)[self._section]
+        self._exec(f"loop {a}-{b}" if on else "loop off")
 
     # ── 小工具 ──
     def _tool_btn(self, text: str, tool: str, tip: str) -> QPushButton:
@@ -1572,7 +1841,8 @@ class PianoRollWidget(QFrame):
         sx, sy = c.scroll_pos()
         self.hbar.blockSignals(True)
         self.vbar.blockSignals(True)
-        self.hbar.setRange(0, max(0, int(c.content_width() - c._grid_w())))
+        low, high = c.scroll_limits()
+        self.hbar.setRange(int(low), int(high))
         self.hbar.setPageStep(c._grid_w())
         self.hbar.setValue(int(sx))
         self.vbar.setRange(0, max(0, int(c.content_height() - c._grid_h())))
@@ -1665,6 +1935,7 @@ class PianoRollWidget(QFrame):
         if group_name is not None:
             self.canvas._group_name = group_name
         self.canvas.track_key = self._track
+        self.ask_box.setVisible(True)
         self.canvas.model_fn = lambda: session.edit_model
         self.canvas.playhead_tick_fn = None
         self.canvas.set_readonly(False)
@@ -1764,7 +2035,12 @@ class PianoRollWidget(QFrame):
             b += 1
         c.set_content(notes, tpb=tpb, bars=bars, tmap=m.tempo_map(), end_tick=end + bars[-1][2])
         c.set_scale_pcs(s.scale_pitch_classes())
+        c.set_own(frozenset(n.id for n in en if n.own))
+        self._sync_sections()
+        spans = section_spans(s)
+        c.move_span((m.bar_to_tick(spans[self._section][1]), m.bar_to_tick(spans[self._section][2] + 1)) if self._section >= 0 else None)
         self._sync_lane()
+        self._sync_ask()
         lp = s.loop_range
         c.set_loop_ticks((m.bar_to_tick(lp[0]), m.bar_to_tick(lp[1] + 1)) if lp else None)
         self._sync_scale_ui()
@@ -1824,6 +2100,9 @@ class PianoRollWidget(QFrame):
             bars.append((b * bar_len, b + 1, bar_len, tpb))
             b += 1
         self.canvas.set_readonly(True)
+        self.ask_box.setVisible(False)
+        self.where_combo.setVisible(False)
+        self.loop_check.setVisible(False)
         self.canvas.set_content(recs, tpb=tpb, bars=bars, tmap=tempo_map, end_tick=end + bar_len, group_name=group_name)
         self.canvas.center_on_notes()
         self.title_label.setText(display_track_name(track_id))

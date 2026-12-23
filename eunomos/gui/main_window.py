@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eunomos import speak
 from eunomos.ai.plan import MODE_NAMES
 from eunomos.assets.config import (
     ensure_shared_presets_dir,
@@ -75,6 +76,7 @@ from eunomos.engine import plugin_scan
 from eunomos.engine.recorder import AudioInput, input_device_names
 from eunomos.files import safe_name
 from eunomos.gui.record_controller import RecordController
+from eunomos.gui.speak_qt import use_english
 from eunomos.gui.words import use_chinese_words
 from eunomos.gui.theme import ThemeManager, repolish
 from eunomos.gui.widgets import fx_dialogs
@@ -325,7 +327,10 @@ class EunomosMainWindow(QMainWindow):
         parent: QWidget | None = None,
         audio_input: Callable[..., Any] = AudioInput,
     ) -> None:
-        use_chinese_words()
+        if speak.english():
+            use_english()
+        else:
+            use_chinese_words()
         super().__init__(parent)
         self.setObjectName("EunomosMainWindow")
         self.session = session
@@ -361,6 +366,7 @@ class EunomosMainWindow(QMainWindow):
         self._ab_ref_error: str = ""
         self._open_piano_rolls: list[PianoRollDialog] = []  # 中間的編輯區，一次一條軌道
         self._editor_picked: str | None = None
+        self._editor_part = -1  # 捲簾打開第幾段（0 起算），-1 是整首
         self._meters_idle: bool = True
         self._play_from: float | None = None  # 算好聲音之後要從哪裡播
         self._lufs_t: float = 0.0
@@ -409,7 +415,7 @@ class EunomosMainWindow(QMainWindow):
         self.addAction(self.act_play)
         self.act_save = QAction("儲存", self)
         self.act_save.setShortcut(QKeySequence("Ctrl+S"))
-        self.act_save.triggered.connect(lambda _c=False: self.session.recipe is not None and self.execute_console_text("save", source="mouse"))
+        self.act_save.triggered.connect(lambda _c=False: self._on_save())
         self.addAction(self.act_save)
         self.act_new = QAction("新專案", self)
         self.act_new.setShortcut(QKeySequence("Ctrl+N"))
@@ -478,6 +484,7 @@ class EunomosMainWindow(QMainWindow):
         self.transport_bar.value_clicked.connect(self._on_value_clicked)
         self.transport_bar.save_as_clicked.connect(self._on_save_as)
         self.transport_bar.rename_clicked.connect(self._on_rename)
+        self.transport_bar.idea_clicked.connect(self._on_open_idea)
         self.transport_bar.remix_clicked.connect(lambda: self.run_command_async("remix", source="mouse"))
         self.transport_bar.save_clicked.connect(lambda: self.act_save.trigger())
         self.theme_manager.theme_reloaded.connect(lambda _t=None: self.transport_bar.set_theme_label(self.theme_manager.effective_mode))
@@ -563,7 +570,8 @@ class EunomosMainWindow(QMainWindow):
 
         self.arrangement_view = ArrangementViewWidget(theme_manager=self.theme_manager, parent=self.left_split)
         self.arrangement_view.seek_requested.connect(self._on_seek_seconds)
-        self.arrangement_view.track_double_clicked.connect(self.open_piano_roll)
+        self.arrangement_view.track_double_clicked.connect(lambda t: self.open_piano_roll(t, -1))
+        self.arrangement_view.part_double_clicked.connect(self.open_piano_roll)
         self.arrangement_view.notice.connect(self._set_task_status)
         self.arrangement_view.bind_session(self.session, lambda text: self.execute_console_text(text, source="mouse"))
 
@@ -939,6 +947,8 @@ class EunomosMainWindow(QMainWindow):
         self._set_task_status(status_text)
         self.task_frame.setVisible(busy)
         self.chat.set_busy(busy)
+        for pr in self._open_piano_rolls:
+            pr.piano_roll.set_busy(busy)
         if self._hum is not None:
             self._hum.set_busy(busy)
         self.task_progress_bar.setVisible(busy)
@@ -1743,7 +1753,8 @@ class EunomosMainWindow(QMainWindow):
         self.editor_empty.show()
 
     # ── 鋼琴捲簾打開（可編輯；編輯指令以滑鼠來源執行並回顯） ──────────────────────────────────────────────────
-    def open_piano_roll(self, track_id: str) -> PianoRollDialog | None:
+    def open_piano_roll(self, track_id: str, part: int | None = None) -> PianoRollDialog | None:
+        """part：單獨打開第幾段（0 起算），-1 是整首，沒說就維持上次看的那一段。"""
         lane = self.arrangement_view.get_lane(track_id)
         if lane is None:
             return None
@@ -1762,6 +1773,8 @@ class EunomosMainWindow(QMainWindow):
         )
         dlg.seek_requested.connect(self._on_seek_seconds)
         dlg.piano_roll.heard.connect(self._hear_note)
+        dlg.piano_roll.asked.connect(self._on_roll_asked)
+        dlg.piano_roll.set_busy(self.is_task_running())
         self._tune_note_sound(track_id)
         dlg.set_playhead_s(self.realtime_engine.playhead_s)
         dlg.finished.connect(lambda _res, d=dlg: self._remove_piano_roll(d))
@@ -1776,7 +1789,16 @@ class EunomosMainWindow(QMainWindow):
         self.view_stack.setCurrentWidget(self.editor_host)
         self.transport_bar.views.select("steps" if dlg.stack.currentWidget() is dlg.step_seq else "roll")
         dlg.show()
+        self._editor_part = self._editor_part if part is None else part
+        dlg.piano_roll.open_section(self._editor_part)
+        dlg.piano_roll.section_opened.connect(lambda i: setattr(self, "_editor_part", i))
         return dlg
+
+    def _on_roll_asked(self, script: str, said: str) -> None:
+        """在捲簾請 AI 改：話和結果一樣寫在右邊的對話裡。"""
+        if said:
+            self.chat.me(said)
+        self._on_chat_command(script)
 
     # ── 在捲簾點音符時，用那一軌的樂器彈出來 ──
     def _tune_note_sound(self, track_id: str) -> None:
@@ -1909,8 +1931,42 @@ class EunomosMainWindow(QMainWindow):
             elif not song:
                 self.execute_console_text(f"scale {v} {scale['mode']}", source="mouse")
 
+    def _talking(self) -> bool:
+        """正在聊一首還沒排成段落的新歌。"""
+        flow = self.session.flow
+        return flow is not None and flow.step != "plan" and bool(flow.talk.log)
+
+    def _on_save(self) -> None:
+        """Ctrl+S：打開的歌和聊到一半的想法都存。想法第一次存的時候問名字。"""
+        if self.is_task_running():
+            self._report_user_error("正在寫，等這一步做完再存檔")
+            return
+        if self.session.recipe is not None:
+            self.execute_console_text("save", source="mouse")
+        if self._talking():
+            self._keep_idea(ask=not self.session.flow.name)
+
+    def _keep_idea(self, ask: bool) -> None:
+        name = ""
+        if ask:
+            name, ok = QInputDialog.getText(self, "把想法存起來", "取個名字", text=self.session.flow.title())
+            if not ok:
+                return
+        self._on_chat_command(f"song keep {quote(name.strip())}" if name.strip() else "song keep")
+
+    def _on_open_idea(self) -> None:
+        names = self.session.kept_ideas()
+        if not names:
+            self._report_user_error("還沒有存過想法。跟 Eunomos 聊想法的時候按 Ctrl+S，就會存在這裡")
+            return
+        name, ok = QInputDialog.getItem(self, "打開想法", "接著做哪一個", names, 0, False)
+        if ok:
+            self._on_chat_command(f"song open {quote(name)}")
+
     def _on_save_as(self) -> None:
         if self.session.recipe is None:
+            if self._talking():
+                self._keep_idea(ask=True)
             return
         name, ok = QInputDialog.getText(self, "另存新檔", "新的名字", text=f"{self.session.recipe['project']['name']} 2")
         if ok and name.strip():

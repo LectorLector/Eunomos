@@ -36,6 +36,7 @@ from eunomos.ai.instruments import INSTRUMENTS
 from eunomos.engine.fxchain import FX_DEFAULTS
 from eunomos.engine.plugin_scan import split_ref
 from eunomos.engine.synth import CHOICES, DEFAULT, PARAMS, PRESET_NAMES
+from eunomos.speak import back
 
 from .plugin_browser import pick_plugin  # noqa: F401  混音台和編曲畫面從這裡用
 
@@ -153,7 +154,7 @@ class AddTrackDialog(QDialog):
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
 
     def command(self) -> str:
-        grp = self.group_combo.currentText().strip() or "other"
+        grp = back(self.group_combo.currentText().strip()) or "other"
         if self.inst_combo.currentData() == "audio":
             return f"audio add {self.id_edit.text().strip()} {q(grp)}"
         if self.inst_combo.currentData() == "drumkit":

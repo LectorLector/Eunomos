@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from eunomos.ai.instruments import INSTRUMENTS
 from eunomos.ai.plan import MODE_NAMES, ROOTS
 from eunomos.ai.wish import PACES, STYLES
+from eunomos.speak import back, tr
 
 AUTO = "交給 Eunomos"
 LENGTHS = ("1:00", "1:30", "2:00", "3:00", "4:00")
@@ -159,7 +160,7 @@ class OptionsCard(QFrame):
         self._run(f"song want {name} {box.currentData() or 'auto'}")
 
     def _typed(self, name: str, box: QComboBox) -> None:
-        text = " ".join(box.currentText().split()).replace('"', "”").replace("'", "’")
+        text = " ".join(back(box.currentText()).split()).replace('"', "”").replace("'", "’")
         if not self._quiet and text != self._shown(name):
             self._run(f'song want {name} "{text or "auto"}"')
 
@@ -192,7 +193,7 @@ class OptionsCard(QFrame):
         self._quiet = True
         for name, box in (("bpm", self.bpm), ("style", self.style), ("length", self.length)):
             box.setCurrentIndex(max(-1, box.findText(self._shown(name))))
-            box.setEditText(self._shown(name))
+            box.setEditText(tr(self._shown(name)))
         self.beats.setCurrentIndex(max(0, self.beats.findData(str(w.beats or ""))))
         self.root.setCurrentIndex(max(0, self.root.findData(w.root)))
         self.mode.setCurrentIndex(max(0, self.mode.findData(w.mode)))
