@@ -144,6 +144,7 @@ def test_the_chosen_tune_is_sung_in_the_song(session):  # noqa: F811
 def test_going_back_keeps_the_song_and_survives_a_restart(session, tmp_path):  # noqa: F811
     planned(session)
     first = Path(session.recipe_path)
+    do(session, "song write")
     do(session, "save")
     do(session, "song back")
     assert session.flow.step == "tunes" and session.recipe_path == first
@@ -208,6 +209,8 @@ def test_cards_follow_the_flow(session, quiet):  # noqa: F811
     card.fields["氣氛"].left.emit()
     assert session.flow.talk.page["氣氛"] == ["安靜，有點冷"]
     card.go.click()
+    assert sent[-1] == "song auto\nsong write\nbalance\nrun"
+    card.hear.click()
     assert sent[-1] == "song tunes"
     go(sent[-1])
     cards = chat._cards

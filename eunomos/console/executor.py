@@ -14,7 +14,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import soundfile as sf
@@ -186,11 +186,15 @@ class ConsoleSession(EditCommandsMixin, MixCommandsMixin, AudioCommandsMixin, Pr
         known = ", ".join(t["id"] for t in recipe["tracks"])
         raise ConsoleExecutionError(f"找不到軌道 `{track_id}`（目前軌道：{known}）")
 
+    line_cb: Callable[[int], None] | None = None  # 一份指令開始做第幾行了
+
     def execute_script(self, script: str) -> list[CommandResult]:
         """解析並依序執行多行指令。"""
         cmds = parse_script(script)
         results: list[CommandResult] = []
-        for cmd in cmds:
+        for k, cmd in enumerate(cmds):
+            if self.line_cb is not None:
+                self.line_cb(k)
             r = self.execute_command(cmd)
             results += [*r.data.pop("then", []), r]
         return results

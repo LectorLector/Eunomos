@@ -19,14 +19,14 @@ from eunomos.ai.compose import Take
 from eunomos.ai.hum import Melody
 from eunomos.ai.idea import _obj
 from eunomos.ai.instruments import INSTRUMENTS
-from eunomos.ai.plan import MODE_NAMES
+from eunomos.ai.plan import MODE_NAMES, ROOTS
 from eunomos.ai.runtime import MUSIC_SLOTS
 from eunomos.ai.score import Note
 from eunomos.ai.sung import share
 from eunomos.ai.talk import ASKER, SLOTS, Talk
 from eunomos.ai.tunes import Decider, Tune
 from eunomos.assets.config import get_config_dir
-from eunomos.engine.midi_edit import EditError, EditModel, pitch_name
+from eunomos.engine.midi_edit import NOTE_NAMES, EditError, EditModel, pitch_name
 from eunomos.files import safe_name, write_text
 
 from .parser import ParsedCommand
@@ -50,13 +50,15 @@ class Flow:
     chosen: int = 0  # 選了第幾條，0 是還沒選
     changed: bool = False  # 那一頁在寫旋律以後又改過
     name: str = ""  # 使用者存過檔的名字；存過以後每一步都會跟著更新
+    home: str = ""  # 排好段落以後建立的那個專案；還沒寫音符就換旋律，會留在同一個專案
 
     def to_json(self) -> dict[str, Any]:
-        return {"talk": self.talk.to_json(), "tunes": [t.to_json() for t in self.tunes], "chosen": self.chosen, "changed": self.changed, "name": self.name}
+        return {"talk": self.talk.to_json(), "tunes": [t.to_json() for t in self.tunes], "chosen": self.chosen, "changed": self.changed, "name": self.name, "home": self.home}
 
     @classmethod
     def from_json(cls, d: dict[str, Any]) -> "Flow":
-        return cls(Talk(**d["talk"]), [Tune(**t) for t in d["tunes"]], int(d["chosen"]), bool(d.get("changed")), str(d.get("name") or ""))
+        return cls(Talk(**d["talk"]), [Tune(**t) for t in d["tunes"]], int(d["chosen"]), bool(d.get("changed")), str(d.get("name") or ""),
+                   str(d.get("home") or ""))
 
     def title(self) -> str:
         """還沒取名字的時候，用他說的第一句話。"""
@@ -155,7 +157,7 @@ class FlowCommandsMixin:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise self._exec_error(f"「{name}」的檔案壞了，打不開：{exc}") from exc  # type: ignore[attr-defined]
         self._put_aside()
-        flow.name = name
+        flow.name, flow.home = name, ""  # 從存檔打開的會做成另一首
         if flow.step == "plan":  # 當初已經排成歌；從這裡打開是想再選一次旋律，做出另一首
             flow.chosen = 0
         self.flow = flow
@@ -189,6 +191,39 @@ class FlowCommandsMixin:
         return Decider(self.runtime.language(), self._the_flow().talk, self.wish, self._seed())  # type: ignore[attr-defined]
 
     # ───────────── 聊想法 ─────────────
+    def _song_fresh(self, cmd: ParsedCommand, a: list[str]) -> "CommandResult":
+        """song fresh：聊到一半的先存起來，接下來是一首全新的歌。"""
+        self._need(a, 0, 0, "song fresh")  # type: ignore[attr-defined]
+        self._put_aside()
+        self.flow = None
+        return self._done(cmd, "開始一首新的", want=True)  # type: ignore[attr-defined]
+
+    def _song_auto(self, cmd: ParsedCommand, a: list[str]) -> "CommandResult":
+        """song auto [想要的歌]：不再問了。沒決定的全部由 Eunomos 決定，直接建立專案，接著就可以寫音符。"""
+        if self.flow is None or self.flow.chosen:
+            self.flow = Flow()
+        flow = self.flow
+        self._steps = (0, 3)
+        if a:
+            self._song_says("正在聽你說的話")  # type: ignore[attr-defined]
+            flow.talk.hear(self.runtime.language(), " ".join(a))  # type: ignore[attr-defined]
+        flow.talk.over = True
+        i = next((k for k, t in enumerate(flow.tunes) if t.own), None)  # 他自己的旋律最優先
+        if i is None and self.flow_solo:
+            said, self.flow = flow.talk.said() or "鋼琴獨奏", None
+            self._keep_flow()
+            return self._song_mine(cmd, [said])  # type: ignore[attr-defined]
+        if i is None and (flow.changed or not flow.tunes):
+            self._song_says("正在決定旋律的樣子")  # type: ignore[attr-defined]
+            t = self._decider().tune([])
+            self._steps = (1, 3)
+            self._song_says(f"正在寫主旋律：{INSTRUMENTS[t.lead].name}，每分鐘 {t.bpm:g} 拍")  # type: ignore[attr-defined]
+            tunes.write(self._composer(t.song()), t, [], MUSIC_SLOTS, self._seed(), self._check_cancel)  # type: ignore[attr-defined]
+            flow.tunes, flow.changed = [t], False
+        r = self._arrange(cmd, i or 0)
+        r.data.pop("flow", None)  # 不停在段落表，後面接著寫
+        return r
+
     def _song_start(self, cmd: ParsedCommand, a: list[str]) -> "CommandResult":
         """從頭聊一首新歌。不動目前的專案。"""
         self._need(a, 1, None, "song start <想要的歌>")  # type: ignore[attr-defined]
@@ -202,12 +237,11 @@ class FlowCommandsMixin:
         if self.flow is None:
             self.flow = Flow()
         flow, said = self.flow, " ".join(a)
-        self._steps = (0, 2)
+        self._steps = (0, 0)  # 問問題的時候沒有「完成幾成」可以說
         lm = self.runtime.language()  # type: ignore[attr-defined]
         self._song_says("正在聽你說的話")  # type: ignore[attr-defined]
         talk = Talk(**json.loads(json.dumps(flow.talk.to_json())))  # 中途出錯，就像沒說過
         talk.hear(lm, said)
-        self._steps = (1, 2)
         self._song_says("正在想要問什麼")  # type: ignore[attr-defined]
         q = talk.ask(lm, self._seed(), self._known())  # type: ignore[attr-defined]
         flow.changed = flow.changed or bool(flow.tunes)
@@ -371,7 +405,7 @@ class FlowCommandsMixin:
         flow, said = self._the_flow(), " ".join(a)
         if flow.step != "tunes":
             return self._song_talk(cmd, a)
-        self._steps = (0, 1)
+        self._steps = (0, 0)
         self._song_says("正在聽你說的話")  # type: ignore[attr-defined]
         lm = self.runtime.language()  # type: ignore[attr-defined]
         rows = "\n".join(f"第 {i} 條：{t.words()}" for i, t in enumerate(flow.tunes, 1))
@@ -450,10 +484,9 @@ class FlowCommandsMixin:
         self._listen_to(t)
         flow.tunes = [x for x in flow.tunes if not x.own] + [t]
         if a:
-            return self._song_talk(cmd, a)
-        if not flow.talk.log and not flow.talk.sheet():
-            q = flow.talk.ask(self.runtime.language(), self._seed(), self._known() | {"速度"})  # type: ignore[attr-defined]
-            return self._flow_done(cmd, f"收到你的旋律了。{q}", ask=q)
+            self._song_says("正在聽你說的話")  # type: ignore[attr-defined]
+            flow.talk.hear(self.runtime.language(), " ".join(a))  # type: ignore[attr-defined]
+        flow.talk.over = True  # 有旋律就能寫了，不再追問
         return self._flow_done(cmd, "收到你的旋律了", page=flow.step == "page")
 
     # ───────────── 段落 ─────────────
@@ -475,8 +508,42 @@ class FlowCommandsMixin:
             theme = Take(t.played(), INSTRUMENTS[t.lead].program, 0, bars=t.bars)
         flow.chosen = i + 1
         self._request = flow.talk.said() or t.source
-        self._open_song(cmd, song, sung, lines, theme=theme, flow=flow.to_json())  # type: ignore[attr-defined]
+        state = ((self.recipe or {}).get("ui") or {}).get("song") or {}  # type: ignore[attr-defined]
+        if flow.home and flow.home == str(self.recipe_path) and state and not state["versions"]:  # type: ignore[attr-defined]
+            self._replan(cmd, song, sung, lines, theme, flow)  # 上次排的還沒寫音符：換掉它，不要多一個空的專案
+        else:
+            self._open_song(cmd, song, sung, lines, theme=theme, flow=flow.to_json())  # type: ignore[attr-defined]
+            flow.home = str(self.recipe_path)  # type: ignore[attr-defined]
+            self.recipe["ui"]["song"]["flow"] = flow.to_json()  # type: ignore[attr-defined]
         return self._flow_done(cmd, f"「{song.title}」排好了：{self._describe(song)}", recipe_path=str(self.recipe_path), plan=song.to_json())  # type: ignore[attr-defined]
+
+    def _replan(self, cmd: ParsedCommand, song: Any, sung: Any, lines: Any, theme: Take | None, flow: Flow) -> None:
+        """同一個專案換一條主旋律，段落、速度和樂器都照新的。可以復原。"""
+        from .song_commands import pack
+
+        def run(m: EditModel, rec: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+            for tr in rec["tracks"]:
+                if tr["id"] in m.groups:
+                    m.del_group(tr["id"])
+            rec["tracks"] = []
+            for key in song.palette:
+                m.add_group(self._add_song_track(rec, INSTRUMENTS[key]))  # type: ignore[attr-defined]
+            self._name_sections(rec, song)  # type: ignore[attr-defined]
+            m.set_tempo(0, song.bpm)
+            m.set_timesig(0, song.beats, 4)
+            rec["midi"]["time_signature"] = f"{song.beats}/4"
+            rec["ui"]["scale"] = {"root": NOTE_NAMES[ROOTS.index(song.root)], "mode": song.mode}
+            s = {"plan": song.to_json(), "request": self._request, "theme": None, "versions": {}, "chosen": {}, "flow": flow.to_json()}
+            if sung:
+                s["hum"] = pack(sung)
+            if lines:
+                s["lines"] = {str(k + 1): pack(x) for k, x in lines.items()}
+            if theme:
+                s["theme"] = self._store_takes([theme], {})[0]  # type: ignore[attr-defined]
+            rec["ui"]["song"] = s
+            return "換好旋律了", {}
+
+        self._edit_apply(cmd, run)  # type: ignore[attr-defined]
 
     def _song_arrange(self, cmd: ParsedCommand, a: list[str]) -> "CommandResult":
         """還沒寫音符以前，把段落重新排一次。旋律不變。"""
@@ -513,7 +580,7 @@ class FlowCommandsMixin:
         return r
 
     def _song_back(self, cmd: ParsedCommand, a: list[str]) -> "CommandResult":
-        """song back [page|tunes]：回到前面的步驟。現在這首歌不會變，重選旋律會另外開一首。"""
+        """song back [page|tunes]：回到前面的步驟。已經寫了音符的歌不會變，重選旋律會另外開一首。"""
         self._need(a, 0, 1, "song back [page|tunes]")  # type: ignore[attr-defined]
         state = (((self.recipe or {}).get("ui") or {}).get("song") or {}).get("flow")  # type: ignore[attr-defined]
         if state:

@@ -285,7 +285,7 @@ class GuideDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("GuideDialog")
-        self.setWindowTitle("帶我做")
+        self.setWindowTitle("一步一步做")
         self.resize(760, 610)
         self.session, self._write, self._theme, self._busy = session, write, theme_manager, busy
         self._audio_input = audio_input
@@ -591,8 +591,7 @@ class GuideDialog(QDialog):
         self._say("")
         self.pulse.run(self.page == 1 and self.isVisible())
         self.back_btn.setVisible(self.page > 0)
-        self.skip_btn.setVisible(self.page > 0)
-        self.next_btn.setText("寫成一首歌" if self.page == len(PAGES) - 1 else "下一步")
+        self.next_btn.setText("寫成歌" if self.page == len(PAGES) - 1 else "下一步")
         if self.page == 1:
             self.sound.warm()
             self._wonder()
@@ -621,7 +620,9 @@ class GuideDialog(QDialog):
     def _skip(self) -> None:
         """這一步交給 Eunomos。速度和調要先有，後面才彈得下去，所以現在就替他選好並且說出來。"""
         p = self.page
-        if p == 1:
+        if p == 0:
+            self.place.clear()
+        elif p == 1:
             self.bpm, self._taps = float(self._rng.randint(58, 124)), []
         elif p == 2:
             self.answer.clear()
@@ -696,7 +697,7 @@ class GuideDialog(QDialog):
     def _wonder(self) -> None:
         """他敲速度的時候，語言模型在背景想一個只屬於這個畫面的問題。"""
         text = " ".join(self.place.toPlainText().split())
-        if text == self._asked or self._busy() or self.session.runtime.missing():
+        if not text or text == self._asked or self._busy() or self.session.runtime.missing():
             return
         self._asked = text
         self._ticket += 1
@@ -908,7 +909,11 @@ class GuideDialog(QDialog):
             if value:
                 out.append(f"song want {name} {value}")
                 after.append(name)
-        out.append(f'{"hum" if tune else "song"} mine "{self.picture()}"')
+        said = self.picture()
+        if said:
+            out.append(f'{"hum" if tune else "song"} mine "{said}"')
+        else:  # 一句話都沒寫：整首交給 Eunomos
+            out += ["song fresh", *(["hum tune"] if tune else []), "song auto"]
         out += [f"song want {name} auto" for name in after]  # 這些只屬於這一首
         return "\n".join([*out, "song write", "balance", "run"])
 

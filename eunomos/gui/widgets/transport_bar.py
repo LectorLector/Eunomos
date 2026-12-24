@@ -151,6 +151,7 @@ class TransportBarWidget(QFrame):
     save_as_clicked = Signal()
     idea_clicked = Signal()
     rename_clicked = Signal()
+    guide_clicked = Signal()
     remix_clicked = Signal()
 
     def __init__(self, parent: QWidget | None = None, theme_manager=None) -> None:
@@ -189,15 +190,13 @@ class TransportBarWidget(QFrame):
 
         self.menu_btn = rail("menu", "專案：開新的、打開、匯入", "TopBarMenuBtn")
         self.menu_btn.clicked.connect(self._open_menu)
-        self.hum_btn = rail("mic", "給一段旋律：哼的、彈的都可以", "HumBtn")
-        self.hum_btn.clicked.connect(self.hum_clicked.emit)
         self.history_btn = rail("history", "復原歷史（Ctrl+Shift+H）", "HistoryBtn")
         self.history_btn.clicked.connect(self.history_clicked.emit)
         self.theme_btn = rail("theme", "切換深淺", "ThemeToggleBtn")
         self.theme_btn.clicked.connect(self.theme_toggle_clicked.emit)
         self.settings_btn = rail("gear", "設定", "SettingsBtn")
         self.settings_btn.clicked.connect(self.wizard_clicked.emit)
-        for b in (self.menu_btn, self.hum_btn, self.history_btn):
+        for b in (self.menu_btn, self.history_btn):
             lay.addWidget(b)
         lay.addStretch(1)
         lay.addWidget(self.theme_btn)
@@ -407,6 +406,7 @@ class TransportBarWidget(QFrame):
             return b
 
         self.new_btn = item("新專案…", "NewProjectBtn", self.new_clicked)
+        self.guide_btn = item("一步一步做一首…", "GuideMenuBtn", self.guide_clicked)
         self.save_btn = item("儲存（Ctrl+S）", "SaveProjectBtn", self.save_clicked)
         self.save_as_btn = item("另存新檔…", "SaveAsBtn", self.save_as_clicked)
         self.rename_btn = item("改歌名…", "RenameBtn", self.rename_clicked)
@@ -442,6 +442,11 @@ class TransportBarWidget(QFrame):
         self._menu.adjustSize()
         self._menu.move(self.menu_btn.mapToGlobal(self.menu_btn.rect().topRight()))
         self._menu.show()
+
+    def set_open(self, on: bool) -> None:
+        """還沒有打開專案的時候，用不到的工具先收起來。"""
+        for w in (self, self.info, self.views, self.undo_btn, self.export_btn, self.history_btn):
+            w.setVisible(on)
 
     # ── 顯示更新 ───────────────────────────────────────────────────────
     @staticmethod

@@ -29,6 +29,10 @@ def plain(text: str) -> str:
     return " ".join(text.split()).replace('"', "”").replace("'", "’")
 
 
+WRITE = "song write\nbalance\nrun"
+AUTO = f"song auto\n{WRITE}"  # 不再問，直接建立專案並且寫完
+
+
 class GrowingText(QPlainTextEdit):
     """Enter 送出，Shift+Enter 換行；高度跟著內容長，最多四行。"""
 
@@ -89,7 +93,7 @@ class Card(QFrame):
     def buttons(self, *items: tuple[str, str, str]) -> list[QPushButton]:
         """（文字, 指令, 樣式）；最後一個靠右。"""
         row = QHBoxLayout()
-        row.setSpacing(0)
+        row.setSpacing(4)
         out = []
         for i, (text, script, role) in enumerate(items):
             b = QPushButton(text)
@@ -137,12 +141,12 @@ class PageCard(Card):
             self.fields[k], self._was[k] = f, f.toPlainText()
         self.lay.addLayout(grid)
         if solo:
-            self.go = QPushButton("寫這首鋼琴獨奏")
+            self.go = QPushButton("寫成歌")
             self.go.setProperty("role", "ton")
             self.go.clicked.connect(self._solo)
             self.lay.addWidget(self.go, 0, Qt.AlignmentFlag.AlignRight)
         else:
-            self.go = self.buttons(("照這樣再寫三條" if again else "寫三條旋律", "song tunes", "ton"))[0]
+            self.hear, self.go = self.buttons(("再寫三條" if again else "先聽三條旋律", "song tunes", "tool"), ("寫成歌", AUTO, "ton"))
 
     def _save(self, k: str) -> None:
         text = plain(self.fields[k].toPlainText())
@@ -152,7 +156,7 @@ class PageCard(Card):
 
     def _solo(self) -> None:
         words = "，".join(plain(f.toPlainText()) for k, f in self.fields.items() if k != "不要" and f.toPlainText().strip())
-        self.ask.emit(self.go.text(), f'song mine "{words}"\nsong write\nbalance\nrun')
+        self.ask.emit(self.go.text(), AUTO if not words else f'song mine "{words}"\n{WRITE}')
 
 
 class Contour(QWidget):
@@ -319,7 +323,7 @@ class PlanCard(Card):
             self.go.setEnabled(False)
         else:
             first = [("重排一次", "song arrange", "tool")] if arrange else []
-            self.go = self.buttons(*first, ("換旋律", "song back", "tool"), ("寫初稿", "song write\nbalance\nrun", "ton"))[-1]
+            self.go = self.buttons(*first, ("換旋律", "song back", "tool"), ("寫成歌", WRITE, "ton"))[-1]
         self._sum()
 
     def _sum(self) -> None:

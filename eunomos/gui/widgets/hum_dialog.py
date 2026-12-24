@@ -28,15 +28,15 @@ from PySide6.QtWidgets import (
 )
 
 from eunomos.ai.hum import Melody
-from eunomos.ai.sung import THEME
 from eunomos.ai.instruments import INSTRUMENTS
 from eunomos.ai.plan import MODE_NAMES, ROOTS
 from eunomos.console.record_commands import rec_settings
 from eunomos.engine.midi_edit import pitch_name
 from eunomos.engine.recorder import AudioInput
-from eunomos.gui.theme import ThemeManager
+from eunomos.gui.theme import ThemeManager, repolish
 from eunomos.gui.widgets.icons import IconButton
 from eunomos.gui.widgets.keys import KeySound, Piano, key_text
+from eunomos.gui.widgets.flow_cards import AUTO
 from eunomos.gui.widgets.segments import SegmentsWidget
 
 SR = 48000
@@ -60,7 +60,7 @@ class MelodyView(QWidget):
         self.level = 0.0
         self.recording = False
         self.fresh = 1e9  # 從第幾拍開始是還沒留下來的，用另一個顏色
-        self.hint = "按下面的圓鈕開始哼，用「噠」或「嗚」最清楚"
+        self.hint = "用「噠」或「嗚」哼最清楚"
         self._levels: list[float] = []
         self.setMinimumHeight(190)
 
@@ -160,7 +160,7 @@ class HumDialog(QDialog):
         self._level = 0.0
         self._started = 0.0
         self._suppress = False
-        self.way = "hum"
+        self.way, self.joining = "hum", False
         self._played: list[list[float]] = []  # [音高, 按下, 放開]，秒
         self._idle = 0.0  # 扣掉停下來想的時間
         self._items: list[tuple[int | None, float]] = []  # 一個一個放的（音高, 幾拍）
@@ -211,14 +211,14 @@ class HumDialog(QDialog):
 
         row = QHBoxLayout()
         row.setSpacing(2)
-        self.rec_btn = IconButton("record", "開始錄音", self._theme, size=42, color="on_key", role="primary", icon=22)
-        self.rec_btn.setObjectName("HumRecBtn")
+        self.rec_btn = IconButton("record", "錄音", self._theme, color="on_key", role="primary", text="開始哼")
+        self.rec_btn.setObjectName("HumStartBtn")
         self.rec_btn.clicked.connect(self.toggle_record)
         self.file_btn = QPushButton("用現成的錄音檔")
         self.file_btn.clicked.connect(self._pick_file)
         self.listen_btn = IconButton("play", "聽整理好的旋律", self._theme, text="聽聽看")
         self.listen_btn.clicked.connect(self.listen)
-        row.addStrut(self.rec_btn.width())
+        row.addStrut(48)
         row.addWidget(self.rec_btn)
         row.addWidget(self.file_btn)
         self.length = QComboBox()
@@ -239,7 +239,12 @@ class HumDialog(QDialog):
             if w is not self.length:
                 w.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # 用滑鼠按這些鈕時，琴鍵還是聽得到電腦鍵盤
             row.addWidget(w)
+        self.fix_btn = QPushButton("修正")
+        self.fix_btn.setToolTip("聽錯的地方在這裡改：調、速度、拍子、音高")
+        self.fix_btn.setCheckable(True)
+        self.fix_btn.toggled.connect(self._show_fix)
         row.addStretch(1)
+        row.addWidget(self.fix_btn)
         row.addWidget(self.listen_btn)
         lay.addLayout(row)
 
@@ -262,7 +267,7 @@ class HumDialog(QDialog):
         for name, value in STEPS:
             self.step.addItem(name, value)
         self.first = QComboBox()
-        self.first.setToolTip("旋律不是從第一拍開始的時候改這裡，例如生日快樂歌的「祝你」在第 3 拍")
+        self.first.setToolTip("旋律不是從第一拍開始的時候改這裡")
         self.bpm = QSpinBox()
         self.bpm.setRange(40, 200)
         self.bpm.setKeyboardTracking(False)
@@ -285,6 +290,7 @@ class HumDialog(QDialog):
         self.first.activated.connect(lambda _i: self._tweak(f"hum start {self.first.currentData():g}"))
         self.step.activated.connect(lambda _i: self._tweak(f"hum step {self.step.currentText()}"))
         lay.addWidget(self.fix)
+        self.fix.hide()
 
         self.moves = QWidget()
         ml = QHBoxLayout(self.moves)
@@ -302,6 +308,7 @@ class HumDialog(QDialog):
             ml.addWidget(b)
         ml.addStretch(1)
         lay.addWidget(self.moves)
+        self.moves.hide()
 
         self.use = QWidget()
         ul = QHBoxLayout(self.use)
@@ -310,7 +317,7 @@ class HumDialog(QDialog):
         self.wish = QLineEdit()
         self.wish.setPlaceholderText("想要什麼樣的歌（可以不填）")
         self.wish.returnPressed.connect(self._grow)
-        self.grow_btn = QPushButton("發展成一首歌")
+        self.grow_btn = QPushButton("寫成歌")
         self.grow_btn.setProperty("role", "primary")
         self.grow_btn.clicked.connect(self._grow)
         ul.addWidget(self.wish, 1)
@@ -337,6 +344,16 @@ class HumDialog(QDialog):
         pl.addStretch(1)
         lay.addWidget(self.place)
 
+    def _show_fix(self, on: bool) -> None:
+        self.fix.setVisible(on)
+        self.moves.setVisible(on)
+
+    def set_joining(self, on: bool) -> None:
+        """正在挑旋律的時候給的，放進去一起挑；其他時候直接寫成歌。"""
+        self.joining = on
+        self.wish.setVisible(not on)
+        self.grow_btn.setText("放進去一起選" if on else "寫成歌")
+
     # ── 三種輸入 ──────────────────────────────────────────────────────
     def set_way(self, way: str) -> None:
         if self._in is not None:
@@ -348,7 +365,7 @@ class HumDialog(QDialog):
                         (self.lower_btn, ("play", "step")), (self.higher_btn, ("play", "step"))):
             w.setVisible(way in ways)
         self.view.hint = {
-            "hum": "按下面的圓鈕開始哼，用「噠」或「嗚」最清楚",
+            "hum": "用「噠」或「嗚」哼最清楚",
             "play": "直接彈，節奏會跟著你",
             "step": "先選長短，再按一個鍵，就放進一個音",
         }[way]
@@ -425,8 +442,12 @@ class HumDialog(QDialog):
         m = self.melody
         self._suppress = True
         self.view.show_melody(m)
-        for w in (self.fix, self.moves, self.use, self.place, self.listen_btn):
+        for w in (self.fix, self.moves, self.use, self.place, self.listen_btn, self.fix_btn):
             w.setEnabled(m is not None)
+        if (self.rec_btn.property("role") == "primary") != (m is None):  # 有旋律以後，主要的按鈕換成「寫成歌」
+            self.rec_btn.setProperty("role", "primary" if m is None else "")
+            self.rec_btn.set_icon("record", "on_key" if m is None else "text2")
+            repolish(self.rec_btn)
         if m is not None:
             self.root.setCurrentText(m.root)
             self.mode.setCurrentIndex(self.mode.findData(m.mode))
@@ -450,11 +471,9 @@ class HumDialog(QDialog):
         if error:
             self._say(error, "clip")
         elif m is not None:
-            split = f"，分成 {len(m.phrases)} 句" if len(m.phrases) > 1 else ""
-            plan = "寫成歌時整段都會用上。" if m.bars > THEME else "寫成歌時會當成動機，整首從它發展。"
-            self._say(f"{'放了' if m.exact else '聽到'} {len(m.notes)} 個音，{m.bars} 小節{split}。{plan}" + ("" if m.exact else "猜錯的地方可以在下面改。"))
+            self._say(f"{'放了' if m.exact else '聽到'} {len(m.notes)} 個音，{m.bars} 小節。")
         elif self.way == "hum":
-            self._say("錄音只留在這台電腦上。哼完以後，Eunomos 會把它整理成整齊的音符。")
+            self._say("哼一段，Eunomos 會用它寫一首歌。錄音只留在這台電腦上。")
         else:
             midi = f"「{self.midi_name}」也接好了。" if self.midi_name else "接上 MIDI 鍵盤再打開這個視窗，也可以用它彈。"
             self._say(f"用滑鼠按琴鍵，或用電腦鍵盤的 Z 到 M、Q 到 U。{midi}")
@@ -493,7 +512,7 @@ class HumDialog(QDialog):
         self._started = time.monotonic()
         self.view.show_melody(None)
         self.rec_btn.set_icon("stop")
-        self.rec_btn.setToolTip("停止錄音")
+        self.rec_btn.setText("哼完了")
         self._timer.start()
 
     def stop_record(self) -> None:
@@ -503,7 +522,7 @@ class HumDialog(QDialog):
         self._in = None
         self._timer.stop()
         self.rec_btn.set_icon("record")
-        self.rec_btn.setToolTip("開始錄音")
+        self.rec_btn.setText("重新哼")
         if not self._chunks:
             self.refresh("沒有錄到聲音，請檢查麥克風")
             return
@@ -516,7 +535,7 @@ class HumDialog(QDialog):
         if self.recording:
             past = time.monotonic() - self._started
             self.view.push_level(self._level)
-            self._say(f"正在錄音 {past:.0f} 秒，哼完再按一次圓鈕")
+            self._say(f"正在錄音 {past:.0f} 秒")
             if past >= LONGEST_S:
                 self.stop_record()
         elif self.view.head is not None and self.melody is not None:
@@ -570,7 +589,8 @@ class HumDialog(QDialog):
     # ── 用它 ──────────────────────────────────────────────────────────
     def _grow(self) -> None:
         wish = " ".join(self.wish.text().split()).replace('"', "”").replace("'", "’")
-        if self._run(f'hum tune "{wish}"' if wish else "hum tune") is not None:
+        script = "hum tune" if self.joining else (f'hum tune "{wish}"' if wish else "hum tune") + f"\n{AUTO}"
+        if self._run(script) is not None:
             self.accept()
 
     def _place(self) -> None:

@@ -83,6 +83,7 @@ from eunomos.gui.widgets import fx_dialogs
 from eunomos.gui.widgets.keys import SR as KEY_SR, KeySound
 from eunomos.gui.widgets.arrangement_view import AUDIO_EXTS, AUDIO_FILTER
 from eunomos.gui.widgets.chat_panel import ChatPanel
+from eunomos.gui.widgets.flow_cards import AUTO, WRITE
 from eunomos.gui.widgets.guide_dialog import GuideDialog
 from eunomos.gui.widgets.hum_dialog import HumDialog
 from eunomos.gui.widgets.mixer_panel import short_term_lufs
@@ -124,8 +125,10 @@ _LONG_COMMAND_VERBS = frozenset({"run", "remix", "render", "balance", "tone", "e
 _NEW_SOUND = frozenset({"run", "remix", "render", "balance", "tone"})
 
 
+START = "在右邊打字，或選一種方式開始。"
+ASK = "今天想寫什麼歌？"
 NO_SOUND = "還沒有聲音。先讓樂器把音符演奏一遍，就可以播放和調整混音。"
-NO_NOTES = "段落排好了，還沒有音符。在右邊看過段落，按「寫初稿」就開始寫。"
+NO_NOTES = "段落排好了，還沒有音符。按「寫成歌」就開始寫。"
 
 
 def _opens_project(r: Any) -> bool:
@@ -151,6 +154,35 @@ def _is_long_command_script(script: str) -> bool:
         if verb in _LONG_COMMAND_VERBS or re.match(r"(?i)(clip\s+(tune|tuneskip|notes|pitch|stretch)|track\s+bounce)\b", line):
             return True  # 修音與伸縮要算好幾秒，放背景跑
     return False
+
+
+class ScriptProgress:
+    """一份指令從頭到尾只有一條進度：照每一行大概要多久分配，只會往前，不會倒退。"""
+
+    COST = {"auto": 20, "tune": 10, "arrange": 10, "write": 60, "mine": 12, "pick": 12, "run": 14, "balance": 5}
+
+    def __init__(self, script: str) -> None:
+        rows = [x.split() for x in script.splitlines() if x.strip() and not x.strip().startswith("#")]
+        self.ops = [r[0].lower() for r in rows]
+        cost = [self.COST.get(r[1].lower() if op == "song" and len(r) > 1 else op, 1) for op, r in zip(self.ops, rows)]
+        total = sum(cost) or 1
+        self.spans = [(100 * sum(cost[:k]) / total, 100 * sum(cost[: k + 1]) / total) for k in range(len(cost))] or [(0.0, 100.0)]
+        self.shown, self.last = 0.0, 0.0
+        self.line(0)
+
+    def line(self, k: int) -> None:
+        k = min(k, len(self.spans) - 1)
+        self.base, self.end = max(self.shown, self.spans[k][0]), self.spans[k][1]
+        self.last = 0.0
+        self.room = 0.7 if self.ops[k : k + 1] == ["ai"] else 1.0  # 一句話後面可能還跟著別的工作，先不要走到底
+
+    def at(self, pct: float) -> int:
+        """這一行自己說做到幾成（0 到 100）。"""
+        if pct < self.last:  # 同一行裡換了一件工作：從現在的位置接著走
+            self.base = self.shown
+        self.last = pct
+        self.shown = max(self.shown, self.base + (self.end - self.base) * pct / 100 * self.room)
+        return round(self.shown)
 
 
 class CommandWorker(QThread):
@@ -180,20 +212,26 @@ class CommandWorker(QThread):
         prev_stage_cb = getattr(self.session, "stage_progress_cb", None)
         prev_cancel = self.session.cancel_event
 
+        track = ScriptProgress(self.script)
+
         def _stage_cb(stage: str, cur: int, total: int, message: str) -> None:
+            if not total:  # 說不出做到幾成的事
+                self.progress_changed.emit(0, 0, message)
+                return
             denom = max(1, int(total))
             frac = max(0.0, min(1.0, float(cur) / float(denom)))
             if stage == "stems":
                 pct = max(1, min(60, int(round(60.0 * frac))))
-                self.progress_changed.emit(pct, 100, f"[1/3 分軌渲染] 第 {cur} / {total} 軌 · {message}")
+                self.progress_changed.emit(track.at(pct), 100, f"[1/3 分軌渲染] 第 {cur} / {total} 軌 · {message}")
             elif stage == "mix":
                 pct = 60 + max(1, min(25, int(round(25.0 * frac))))
-                self.progress_changed.emit(pct, 100, f"[2/3 混音與殘響] {message}")
+                self.progress_changed.emit(track.at(pct), 100, f"[2/3 混音與殘響] {message}")
             else:
                 pct = max(1, min(100, int(round(100.0 * frac))))
-                self.progress_changed.emit(pct, 100, message)
+                self.progress_changed.emit(track.at(pct), 100, message)
 
         self.session.stage_progress_cb = _stage_cb
+        self.session.line_cb = track.line
         self.session.cancel_event = self.cancel_event
         self.session.hold_edit_events()
         try:
@@ -207,7 +245,7 @@ class CommandWorker(QThread):
                 and self.session.recipe is not None
                 and self.session._stem_state is not None
             ):
-                self.progress_changed.emit(88, 100, "[3/3 準備即時播放] 正在背景準備即時混音層（每軌殘響分軌）…")
+                self.progress_changed.emit(track.at(88), 100, "[3/3 準備即時播放] 正在背景準備即時混音層（每軌殘響分軌）…")
                 try:
                     stems = self.session._stem_state["stems"]
                     scalar = 1.0
@@ -232,6 +270,7 @@ class CommandWorker(QThread):
         finally:
             self.session.progress_cb = prev_cb
             self.session.stage_progress_cb = prev_stage_cb
+            self.session.line_cb = None
             self.session.cancel_event = prev_cancel
 
 
@@ -314,6 +353,7 @@ class EunomosMainWindow(QMainWindow):
     """Eunomos 桌面工作站主視窗（模組化可替換主題架構）。"""
 
     task_progress = Signal(int, int, str)
+    _writing = False  # 背景正在寫一首歌
     user_error_occurred = Signal(str)
 
     def __init__(
@@ -490,7 +530,7 @@ class EunomosMainWindow(QMainWindow):
         self.theme_manager.theme_reloaded.connect(lambda _t=None: self.transport_bar.set_theme_label(self.theme_manager.effective_mode))
         self.transport_bar.set_theme_label(self.theme_manager.effective_mode)
         self.transport_bar.view_chosen.connect(self.show_view)
-        self.transport_bar.hum_clicked.connect(self.open_hum)
+        self.transport_bar.guide_clicked.connect(self.open_guide)
         self.transport_bar.history_clicked.connect(lambda: self.history_dock.setVisible(not self.history_dock.isVisible()))
         self.transport_bar.volume_changed.connect(lambda v: setattr(self.realtime_engine, "volume", v * v))
         sides.addWidget(self.transport_bar.rail)
@@ -541,7 +581,7 @@ class EunomosMainWindow(QMainWindow):
         self.unrendered_run_btn = QPushButton("產生聲音")
         self.unrendered_run_btn.setObjectName("UnrenderedRunBtn")
         self.unrendered_run_btn.setProperty("role", "primary")
-        self.unrendered_run_btn.clicked.connect(lambda: self.run_command_async("run", source="mouse"))
+        self.unrendered_run_btn.clicked.connect(self._fill_in)
         ub_lay.addWidget(self.unrendered_label, 1)
         ub_lay.addWidget(self.unrendered_run_btn)
         ws_lay.addWidget(self.unrendered_banner)
@@ -624,7 +664,6 @@ class EunomosMainWindow(QMainWindow):
         self.chat.command_requested.connect(self._on_chat_command)
         self.chat.hum_requested.connect(self.open_hum)
         self.chat.folder_requested.connect(self._open_folder)
-        self.chat.guide_requested.connect(self.open_guide)
         self.chat.listening.connect(lambda: self.realtime_engine.is_playing and self.realtime_engine.pause())
         self.chat.cancel_requested.connect(self.cancel_active_task)
         upper.addWidget(self.chat)
@@ -717,23 +756,24 @@ class EunomosMainWindow(QMainWindow):
         ec_lay.setContentsMargins(26, 22, 26, 22)
         ec_lay.setSpacing(12)
 
-        ec_title = QLabel("今天想寫什麼歌？")
+        ec_title = self.empty_title = QLabel(ASK)
         ec_title.setObjectName("EmptyTitle")
         ec_lay.addWidget(ec_title)
 
-        ec_sub = QLabel(
-            "在右邊打一句話告訴 Eunomos，它會問幾個問題，再寫三條旋律給你選。想自己做，就讓 Eunomos 一步一步帶你；"
-            "已經有旋律了，就哼給它聽，或用鍵盤彈給它。"
-        )
+        ec_sub = self.empty_sub = QLabel(START)
         ec_sub.setObjectName("EmptySubtitle")
         ec_sub.setWordWrap(True)
         ec_lay.addWidget(ec_sub)
 
         cta_row = QHBoxLayout()
-        cta_row.setSpacing(0)
-        self.empty_guide_btn = QPushButton("帶我做")
+        cta_row.setSpacing(4)
+        self.empty_auto_btn = QPushButton("直接寫一首")
+        self.empty_auto_btn.setObjectName("EmptyAutoBtn")
+        self.empty_auto_btn.setProperty("role", "primary")
+        self.empty_auto_btn.setToolTip("什麼都不用填，全部由 Eunomos 決定")
+        self.empty_auto_btn.clicked.connect(self._write_one)
+        self.empty_guide_btn = QPushButton("一步一步做")
         self.empty_guide_btn.setObjectName("EmptyGuideBtn")
-        self.empty_guide_btn.setProperty("role", "primary")
         self.empty_guide_btn.clicked.connect(self.open_guide)
         self.empty_hum_btn = QPushButton("給一段旋律")
         self.empty_hum_btn.setObjectName("EmptyHumBtn")
@@ -745,19 +785,21 @@ class EunomosMainWindow(QMainWindow):
         self.empty_load_btn = QPushButton("打開專案…")
         self.empty_load_btn.setObjectName("EmptyLoadBtn")
         self.empty_load_btn.clicked.connect(self._on_load_dialog)
-        self.empty_wizard_btn = QPushButton("設定…")
-        self.empty_wizard_btn.setObjectName("EmptyWizardBtn")
-        self.empty_wizard_btn.clicked.connect(self._on_asset_wizard)
-        cta_row.addWidget(self.empty_guide_btn, 1)
+        cta_row.addWidget(self.empty_auto_btn, 1)
         cta_row.addWidget(self.empty_hum_btn, 1)
-        cta_row.addWidget(self.empty_new_btn, 1)
-        cta_row.addWidget(self.empty_load_btn, 1)
-        cta_row.addWidget(self.empty_wizard_btn)
+        cta_row.addWidget(self.empty_guide_btn, 1)
         ec_lay.addLayout(cta_row)
+        ec_lay.addSpacing(6)
 
         recent_hdr = QLabel("最近打開的專案")
         recent_hdr.setObjectName("SectionTitle")
-        ec_lay.addWidget(recent_hdr)
+        old_row = QHBoxLayout()
+        old_row.setSpacing(6)
+        old_row.addWidget(recent_hdr, 1)
+        for b in (self.empty_new_btn, self.empty_load_btn):
+            b.setProperty("role", "tool")
+            old_row.addWidget(b)
+        ec_lay.addLayout(old_row)
 
         self.recent_list = QListWidget()
         self.recent_list.setObjectName("RecentProjectsList")
@@ -778,7 +820,7 @@ class EunomosMainWindow(QMainWindow):
     # ── 狀態列錯誤與訊息提示（絕不誤觸崩潰視窗） ─────────────────────────────
     def _set_task_status(self, text: str, *, state: str = "normal") -> None:
         self.task_status_label.setText(text)
-        self.task_frame.setVisible(state == "error" or self.is_task_running())
+        self.task_frame.setVisible(state == "error")
         self.task_status_label.setProperty("state", state)
         repolish(self.task_status_label)
 
@@ -854,6 +896,7 @@ class EunomosMainWindow(QMainWindow):
         if source == "mouse":
             self.command_console.echo_mouse(script)
         self.command_console.begin_progress(script.strip().splitlines()[0])
+        self._writing = "song write" in script
         self._set_task_busy(True, f"開始執行：{script.strip().splitlines()[0]}")
         worker = CommandWorker(self.session, script, realtime_engine=self.realtime_engine, parent=self)
         worker.progress_changed.connect(self._on_worker_progress)
@@ -877,8 +920,8 @@ class EunomosMainWindow(QMainWindow):
             self._set_task_status("背景工作意外結束，沒有回傳結果", state="error")
 
     def _on_worker_progress(self, cur: int, total: int, text: str) -> None:
-        self.task_progress_bar.setRange(0, max(1, total))
-        self.task_progress_bar.setValue(min(cur, max(1, total)))
+        self.task_progress_bar.setRange(0, total)
+        self.task_progress_bar.setValue(min(cur, total))
         self.command_console.show_progress(cur, total, text)
         self.chat.show_progress(cur, total, text)
         self._set_task_status(text)
@@ -945,8 +988,13 @@ class EunomosMainWindow(QMainWindow):
 
     def _set_task_busy(self, busy: bool, status_text: str) -> None:
         self._set_task_status(status_text)
-        self.task_frame.setVisible(busy)
+        self.task_frame.hide()  # 進度和取消都在對話欄，不用兩條
         self.chat.set_busy(busy)
+        for b in (self.empty_auto_btn, self.empty_hum_btn, self.empty_guide_btn, self.empty_new_btn, self.empty_load_btn):
+            b.setEnabled(not busy)
+        writing = busy and self._writing
+        self.empty_title.setText("正在寫歌" if writing else ASK)
+        self.empty_sub.setText("寫好會自動打開。進度在右邊。" if writing else START)
         for pr in self._open_piano_rolls:
             pr.piano_roll.set_busy(busy)
         if self._hum is not None:
@@ -1234,6 +1282,8 @@ class EunomosMainWindow(QMainWindow):
         """對話欄送來的指令：一樣回顯在指令頁，做完把結果講回對話。"""
         self._chat_undo = len(self.session.undo_entries)
         if _is_long_command_script(text):
+            if "song write" in text and not self.is_task_running():
+                self.chat.say("開始寫了，要幾分鐘。寫好會出現在左邊。", "quiet")
             if self.run_command_async(text, source="mouse") is None:
                 self._chat_undo = None
                 self.chat.show_error("現在還不能做這件事，請先等目前的工作或錄音結束。")
@@ -1249,6 +1299,7 @@ class EunomosMainWindow(QMainWindow):
             self._hum.finished.connect(lambda _r: setattr(self, "_hum", None))
         if self.realtime_engine.is_playing:
             self.realtime_engine.pause()  # 麥克風才不會錄到正在播的歌
+        self._hum.set_joining(self.chat.choosing())
         self._hum.show()
         self._hum.raise_()
         return self._hum
@@ -1267,13 +1318,28 @@ class EunomosMainWindow(QMainWindow):
     def _write_guided(self, picture: str, script: str) -> bool:
         if self.is_task_running():
             return False
-        self.chat.me(picture)
-        self.chat.say("這是你自己的畫面和旋律，我來替它配上其他聲音。", "quiet")
+        self.chat.me(picture or "寫成歌")
         self._on_chat_command(script)
         return True
 
+    def _write_one(self) -> None:
+        """什麼都沒填就按下去：直接建立新專案，寫完一首。"""
+        if not self.is_task_running():
+            self.chat.me("直接寫一首")
+            self._on_chat_command(f"song fresh\n{AUTO}")
+
+    def _fill_in(self) -> None:
+        """段落排好還沒寫的，接著寫；寫好還沒有聲音的，演奏一遍。"""
+        song = self.session.song
+        if song is not None and len(self.session.unwritten()) == len(song.sections):
+            self._on_chat_command(WRITE)
+        else:
+            self.run_command_async("run", source="mouse")
+
     def _run_hum(self, script: str) -> CommandWorker | None:
-        self._chat_undo = len(self.session.undo_entries) if script.startswith(("hum song", "hum tune", "hum place")) else None
+        if script.startswith("hum tune") and not self.chat.talking():
+            script = f"song fresh\n{script}"  # 沒有在聊的歌：這條旋律是一首全新的
+        self._chat_undo = len(self.session.undo_entries) if script.startswith(("hum song", "hum tune", "hum place", "song fresh")) else None
         worker = self.run_command_async(script, source="mouse")
         if worker is None:
             self._chat_undo = None
@@ -1499,7 +1565,8 @@ class EunomosMainWindow(QMainWindow):
         song = ((recipe or {}).get("ui") or {}).get("song") or {}
         empty = bool(song) and not any((song.get("versions") or {}).values())  # 段落排好了，一個音都還沒寫
         self.unrendered_label.setText(NO_NOTES if empty else NO_SOUND)
-        self.unrendered_run_btn.setVisible(not empty)
+        self.unrendered_run_btn.setText("寫成歌" if empty else "產生聲音")
+        self.transport_bar.set_open(has_project)
 
         recording = self.is_recording
         for w in (self.play_btn, self.pause_btn, self.stop_btn, self.seek_slider):

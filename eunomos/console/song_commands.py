@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable
@@ -43,12 +44,13 @@ if TYPE_CHECKING:
     from .executor import CommandResult
 
 TPB = 480
+_TELL = threading.Lock()
 KEPT = 5  # 每一段留幾個版本給使用者換
 TRIES = 3  # 一批裡沒有一個能用時，最多寫幾批
 GROUPS = ((8, "piano"), (16, "percussion"), (24, "piano"), (40, "other"), (56, "strings"), (64, "brass"), (80, "woodwind"))
-SONG_USAGE = "song start|talk|page|tunes|tune|arrange|write|take|redo|swap|ask|keep|kept|open|set|cut|add|remove|move|show|back|want|new|mine|pick …"
+SONG_USAGE = "song auto|fresh|start|talk|page|tunes|tune|arrange|write|take|redo|swap|ask|keep|kept|open|set|cut|add|remove|move|show|back|want|new|mine|pick …"
 VERBS = ("want", "new", "mine", "pick", "write", "take", "set", "cut", "add", "remove", "move", "show",
-         "start", "talk", "page", "tunes", "tune", "say", "arrange", "back", "resume", "leave", "redo", "swap", "ask", "keep", "kept", "open")
+         "auto", "fresh", "start", "talk", "page", "tunes", "tune", "say", "arrange", "back", "resume", "leave", "redo", "swap", "ask", "keep", "kept", "open")
 HUM_USAGE = "hum <錄音檔> | hum notes C4:1 -:0.5 … | hum key|bpm|beats|step|start|move … | hum song [想要的歌] | hum place <軌> <小節>"
 
 
@@ -91,8 +93,18 @@ class SongCommandsMixin:
         self._steps = (0, 1)
 
     # ───────────── 共用 ─────────────
+    _said: tuple[tuple[int, int], str, int] = ((0, 1), "", 0)  # 現在這一步、說過的話、這一步寫好幾個版本了
+
     def _song_says(self, text: str) -> None:
-        self._report_stage_progress("song", *self._steps, text)  # type: ignore[attr-defined]
+        """空字串＝同一步裡又寫好一個版本：話不變，進度往前一點。"""
+        with _TELL:  # 好幾個版本同時在寫
+            at, was, n = self._said
+            n = n + (not text) if at == self._steps else int(not text)
+            opening = text.startswith("正在打開")  # 打開模型是暫時的，開好了要說回原本在做的事
+            self._said = (self._steps, was if opening else text or was, n)
+            step, total = self._steps
+            part = 0.9 * n / (n + 6)  # 不知道總共要寫幾個，所以越後面走得越慢，但是一直在動
+            self._report_stage_progress("song", round(100 * (step + part)) if total else 0, 100 * total, text or was)  # type: ignore[attr-defined]
 
     @staticmethod
     def _seed() -> int:
@@ -332,13 +344,23 @@ class SongCommandsMixin:
             for step, i in enumerate(only, 1):
                 self._steps = (step, len(only) + 1)
                 name = song.sections[i].name
-                self._song_says(f"正在寫「{name}」")
+                self._song_says(f"正在寫「{name}」，第 {step} 段，共 {len(only)} 段")
                 try:
                     self._check_cancel()
-                    if soloist and song.sections[i].solo and (not some or "piano" in some):
-                        takes = self._play_section(composer, soloist, song, theme, parts, i, some)
-                    else:
-                        takes = self._write_section(composer, song, theme, parts, i, some)
+                    for again in (True, False):
+                        try:
+                            if soloist and song.sections[i].solo and (not some or "piano" in some):
+                                takes = self._play_section(composer, soloist, song, theme, parts, i, some)
+                            else:
+                                takes = self._write_section(composer, song, theme, parts, i, some)
+                            break
+                        except MusicModelError:  # 模型偶爾會有一次沒回應：重新接上，這一段再寫一次就好，不要整首停住
+                            self._check_cancel()
+                            if not again:
+                                raise
+                            old, composer = composer, self._composer(song, state)
+                            composer.own = old.own
+                            soloist = self._soloist(composer, song, state) if soloist else None
                 except (EditError, ModelError, MusicModelError) as exc:
                     if not report:
                         raise
@@ -577,7 +599,7 @@ class SongCommandsMixin:
             if len(a) > 1:  # 指名要這個版本，才算是喜歡
                 self.taste.learn(stored[ids[k]]["features"], [stored[x]["features"] for x in ids])
             if k == now:
-                return f"記住了，你喜歡「{song.sections[i].name}」的第 {k + 1} 個版本", {}
+                return f"記住了，你喜歡「{song.sections[i].name}」的第 {k + 1} 個版本", {"section": i + 1, "take": k + 1, "liked": True}
             return f"「{song.sections[i].name}」換成第 {k + 1} 個版本（共 {len(ids)} 個）", {"section": i + 1, "take": k + 1}
 
         return self._edit_apply(cmd, run)  # type: ignore[attr-defined]

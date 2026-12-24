@@ -1,5 +1,5 @@
 ﻿; Inno Setup 6. The models are not in the installer: the program downloads them on first start.
-#define MyVersion "1.3.1"
+#define MyVersion "1.4.0"
 
 [Setup]
 AppId={{7C1B0A52-6E3D-4F0B-9B57-2D4C8E61A9F3}

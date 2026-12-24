@@ -36,7 +36,7 @@ from eunomos.ai.instruments import INSTRUMENTS
 from eunomos.engine.fxchain import FX_DEFAULTS
 from eunomos.engine.plugin_scan import split_ref
 from eunomos.engine.synth import CHOICES, DEFAULT, PARAMS, PRESET_NAMES
-from eunomos.speak import back
+from eunomos.speak import back, tr
 
 from .plugin_browser import pick_plugin  # noqa: F401  混音台和編曲畫面從這裡用
 
@@ -489,6 +489,14 @@ def ask_export(parent: QWidget | None, bars: int, folder: str = "") -> str | Non
     return dlg.command() if dlg.exec() else None
 
 
+def free_name(folder: str) -> str:
+    """還沒有人用的專案名稱，什麼都不改也能直接建立。"""
+    from pathlib import Path
+
+    base = tr("新專案")
+    return next(x for x in (base, *(f"{base} {n}" for n in range(2, 10_000))) if not (Path(folder) / x).exists())
+
+
 def ask_new_project(parent, templates: list[tuple[str, str]], default_dir: str) -> str | None:
     """新專案對話框，回傳 `new` 指令（取消回傳 None）。"""
     from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QPushButton
@@ -497,7 +505,8 @@ def ask_new_project(parent, templates: list[tuple[str, str]], default_dir: str) 
     dlg.setWindowTitle("新專案")
     dlg.setMinimumWidth(440)
     form = QFormLayout(dlg)
-    name, folder, combo = QLineEdit(), QLineEdit(default_dir), QComboBox()
+    name, folder, combo = QLineEdit(free_name(default_dir)), QLineEdit(default_dir), QComboBox()
+    name.selectAll()
     for key, title in templates:
         combo.addItem(title, key)
     browse = QPushButton("瀏覽…")
@@ -514,7 +523,6 @@ def ask_new_project(parent, templates: list[tuple[str, str]], default_dir: str) 
     form.addRow(box)
     ok = box.button(QDialogButtonBox.StandardButton.Ok)
     ok.setText("建立")
-    ok.setEnabled(False)  # 沒填名稱不能建立
     name.textChanged.connect(lambda t: ok.setEnabled(bool(t.strip())))
     if dlg.exec() != QDialog.DialogCode.Accepted or not name.text().strip():
         return None

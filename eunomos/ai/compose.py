@@ -357,7 +357,7 @@ class Composer:
             ]
             kinds = {p: v.kind for p, v in part.voices.items()}
             notes = connect(notes, kinds, {p for p, v in part.voices.items() if v.poly == 1})
-            self.progress(f"「{sec.name}」寫好第 {i + 1} 個版本")
+            self.progress("")  # 又寫好一個版本
             return Take(sorted(set(notes)), lead, part.seed, sum(w.surprise) / max(1, len(w.surprise)), bars=sec.bars)
 
         with ThreadPoolExecutor(self.slots) as ex:

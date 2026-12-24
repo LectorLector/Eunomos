@@ -183,8 +183,11 @@ def test_new_project_from_start_page(qtbot, tmp_path):
         dlg = QApplication.activeModalWidget()
         assert isinstance(dlg, QDialog)
         ok = dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok)
+        name = dlg.findChildren(QLineEdit)[0]
+        assert ok.isEnabled() and name.text()  # 什麼都不填也能直接建立
+        name.clear()
         assert not ok.isEnabled()
-        dlg.findChildren(QLineEdit)[0].setText("我的 歌")
+        name.setText("我的 歌")
         ok.click()
 
     QTimer.singleShot(200, fill)

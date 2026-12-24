@@ -14,7 +14,7 @@ The name comes from Eunomos, a kithara player in Greek legend. A string broke du
 
 - **Compose by conversation**: four steps (idea, melody, sections, draft), each of which can be changed or redone.
 - **Turn humming into a song**: record a phrase, have it tidied into a melody and developed into a full piece.
-- **Guide me**: eight small steps. You decide the melody and the shape; the program asks the questions and adds the other parts.
+- **Step by step**: eight small steps. You decide the melody and the shape; the program asks the questions and adds the other parts.
 - **Piano solo**: the two hands are written separately, including fast passages.
 - **Edit each section on its own**: open any section alone, loop it and change its notes, or select a few bars or notes and ask the AI to change only those.
 - **Save at every step**: half-finished ideas, melodies and section layouts can be saved, kept in several versions and picked up later.
@@ -44,7 +44,7 @@ Both models run on your computer. Speed depends on the graphics card and memory.
 
 ## Download and install
 
-1. Download `Eunomos_Setup_1.3.1.exe` from [Releases](https://github.com/LectorLector/Eunomos/releases/latest) (169 MB).
+1. Download `Eunomos_Setup_1.4.0.exe` from [Releases](https://github.com/LectorLector/Eunomos/releases/latest) (169 MB).
 2. Run it. The installer is not digitally signed, so Windows may show "Windows protected your PC". Press "More info", then "Run anyway".
 3. The first time Eunomos opens, press "Start download" in the conversation area to get the two models (about 5.9 GB to download, about 3.6 GB once installed). An interrupted download can be resumed.
 
@@ -54,15 +54,19 @@ To upgrade, run the new installer. Existing projects are kept.
 
 ## Tutorial: your first song
 
+The quickest way: press "Just write one" on the start screen, or type a sentence on the right, send it and press "Write the song". Eunomos decides whatever you left open, and a few minutes later there is a song to play and keep changing.
+
+To decide more yourself, follow the steps below. "Write the song" is there at every step, so you can finish at any time.
+
 **1. Talk about the idea**
-Describe the song in the conversation area on the right, for example "a song about my cat running around the house at night". Eunomos asks one question at a time, such as where the music will be used or how it should feel. Press "Not sure" when you have no answer, or "That's enough talking" to move on.
-What you said is collected on one page. Every box can be edited, and Eunomos decides whatever is left empty. When it looks right, press "Write three melodies".
+Describe the song in the conversation area on the right. Eunomos asks one question at a time, such as where the music will be used or how it should feel. Press "Skip this" when you have no answer, or "Hear three melodies" to choose a melody next.
+After the questions, what you said is collected on one page. Every box can be edited, and Eunomos decides whatever is left empty.
 
 **2. Choose the main melody**
 Listen to the three melodies. For each one you can change the lead instrument, the accompanying instrument and the tempo, or press "Rewrite this one". You can also type, for example "make the second one slower". Then press "Use no. 2".
 
 **3. Check the sections**
-The list shows the bars, strength and lead instrument of every section. All of them can be changed, and "×" removes a section. Press "Write draft"; this usually takes a few minutes.
+The list shows the bars, strength and lead instrument of every section. All of them can be changed, and "×" removes a section. Press "Write the song"; this usually takes a few minutes.
 
 **4. Listen and keep changing**
 Press the space bar to play. To change something, say so in the conversation area:
@@ -92,8 +96,8 @@ Press "Export" at the top right and choose a format.
 
 ## Other ways to start
 
-- **Use your own melody**: press "Hum or play it" on the start screen. Hum, play the computer or a MIDI keyboard, or choose an existing recording. The tidied melody can be transposed before you press "Develop into a song". A short phrase becomes the motif of the whole piece; with longer humming, every phrase is used.
-- **Guide me**: one small thing at a time, and any step can be left to the program.
+- **Use your own melody**: press "Hum or play it" on the start screen. Hum, play the computer or a MIDI keyboard, or choose an existing recording. Then press "Write the song". If something was misheard, "Correct" lets you change the key, tempo and pitch. A short phrase becomes the motif of the whole piece; with longer humming, every phrase is used.
+- **Step by step**: one small thing at a time, and any step can be left to the program.
 - **Piano solo**: type "write a virtuoso piano solo", or choose it under "Options".
 - **Set conditions first**: "Options" fixes the tempo, meter, key, style, instruments and length.
 - **Without AI**: press "New…" on the start screen and arrange by hand.

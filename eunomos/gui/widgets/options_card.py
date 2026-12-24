@@ -77,7 +77,7 @@ class OptionsCard(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 10, 8)
         lay.setSpacing(6)
-        note = QLabel("可以選，也可以自己打字。沒填的交給 Eunomos。")
+        note = QLabel("都可以不填。沒填的交給 Eunomos。")
         note.setObjectName("ChatNote")
         lay.addWidget(note)
         grid = QGridLayout()
@@ -91,10 +91,10 @@ class OptionsCard(QFrame):
         self.beats = choice([(f"{b} 拍", str(b)) for b in range(3, 8)])
         self.root = choice([(r, r) for r in ROOTS])
         self.mode = choice([(n, m) for m, n in MODE_NAMES.items()])
-        self.style = choice([(s, s) for s in STYLES], typed=True, hint="自己寫也可以，例如「八〇年代的城市流行」")
+        self.style = choice([(s, s) for s in STYLES], typed=True, hint="也可以自己寫")
         self.solo = choice([("鋼琴獨奏，可以炫技", "piano")])
         self.solo.setToolTip("兩隻手分開寫，寫得出很密的快速音群。只用鋼琴、四拍子，寫一首要十幾分鐘")
-        self.length = choice([(t, t) for t in LENGTHS], typed=True, hint="例如 2:30")
+        self.length = choice([(t, t) for t in LENGTHS], typed=True, hint="幾分幾秒，用冒號隔開")
         self.bold = choice([(t, f"{v:g}") for t, v in BOLD])
         self.picker = PlayerPicker(self)
         self.players = QPushButton(AUTO)
@@ -123,6 +123,7 @@ class OptionsCard(QFrame):
         row(5, "樂器", self.players)
         row(6, "長度", self.length)
         row(7, "和聲", self.bold)
+        self.grid = grid
         lay.addWidget(self.error)
         foot = QHBoxLayout()
         foot.addStretch(1)
@@ -142,6 +143,13 @@ class OptionsCard(QFrame):
         self.sync()
 
     changed = Signal()
+
+    def add_row(self, text: str, w: QWidget) -> None:
+        cap = QLabel(text)
+        cap.setObjectName("StatCaption")
+        i = self.grid.rowCount()
+        self.grid.addWidget(cap, i, 0)
+        self.grid.addWidget(w, i, 1, 1, 2)
 
     # ── 填 ──
     def _run(self, line: str) -> None:

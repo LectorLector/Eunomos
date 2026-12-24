@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 from eunomos.console import ConsoleSession
 from eunomos.console.parser import parse_script
 from eunomos.gui.widgets import keys
-from eunomos.gui.widgets.chat_panel import ChatPanel
+from eunomos.gui.widgets.chat_panel import HELLO, ChatPanel
 from eunomos.gui.widgets.guide_dialog import GuideDialog
 from eunomos.gui.widgets.hum_dialog import HumDialog
 
@@ -57,7 +57,7 @@ def test_typing_is_the_first_thing_the_chat_offers(session):
     chat = ChatPanel(session)
     sent = []
     chat.command_requested.connect(sent.append)
-    assert "打字" in chat.input.placeholderText() and chat.mode.buttons["talk"].text() == "打字"
+    assert "打字" in chat.input.placeholderText() and "例如" not in HELLO and chat.mode.buttons["talk"].text() == "打字"
     QTest.keyClicks(chat.input, "a slow song")
     QTest.keyClick(chat.input, Qt.Key.Key_Return)
     assert sent == ['ai "a slow song"']
@@ -136,7 +136,7 @@ def test_walking_through_every_step(session, monkeypatch):
     d.voice_cards["0"].click()
     assert d.voice == "clarinet" and d.sound.heard[-1][1] == "clarinet"
     d.next_btn.click()
-    assert d.next_btn.text() == "寫成一首歌" and not d.next_btn.isEnabled()
+    assert d.next_btn.text() == "寫成歌" and not d.next_btn.isEnabled()
     d.curve.line = [0.1] * 24 + [0.5] * 24 + [0.95] * 24 + [0.3] * 24
     d.curve._at = (0, 0.1)
     d.curve.mouseReleaseEvent(None)
@@ -151,7 +151,16 @@ def test_walking_through_every_step(session, monkeypatch):
     assert [n.pitch for n in session.hummed.notes][:4] == seed and (session.hummed.bpm, session.hummed.beats, session.hummed.mode) == (80, 3, "dorian")
 
 
-def test_every_step_but_the_first_can_be_left_to_eunomos(session):
+def test_every_step_can_be_left_to_eunomos(session):
+    wrote = []
+    d = GuideDialog(session, lambda pic, script: wrote.append(script) or True)
+    for _ in range(8):
+        if not wrote:
+            d.skip_btn.click()
+    assert "song auto" in wrote[0].splitlines() and 'mine' not in wrote[0]
+
+
+def test_every_step_after_the_first_can_be_left_to_eunomos(session):
     wrote = []
     d = GuideDialog(session, lambda pic, script: wrote.append(script) or True)
     d.place.setPlainText("夜裡的渡船")
